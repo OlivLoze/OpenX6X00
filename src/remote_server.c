@@ -66,7 +66,7 @@
  *  CALL" and "js8 send TEXT" work the JS8 app (js8_window.c, through the types of remote_server.h), whose messages
  *  go out as "js8r {...}" (the last 64 to a page that opens later; one still coming in keeps its id as it grows),
  *  its state as "js8 {...}" (with "note": the answer to the last command) and, after "js8 wf 1", its waterfall as
- *  FT8's. "pos LAT
+ *  FT8's. Each SWR scan sweep goes out as "swr {name, lo, hi, w, v: [...]}" (remote_server_swr). "pos LAT
  *  LON [ACC]" gives the radio the phone's position (degrees, the accuracy in metres; Field Ops uses
  *  it when no GPS is plugged in, operate without control: it touches nothing of the RF side), "clk?
  *  MS" and "clk MS RTT" the phone's clock (clock_from_phone: the radio's set from it in the field,
@@ -1405,6 +1405,17 @@ static void wefax_status_line(char *buf, size_t n, const wefax_status_t *s) {
     k += snprintf(buf + k, n - k, ",\"plan\":%d,\"next\":", s->plan);
     k += json_str(buf + k, n - k, s->plan_next);
     snprintf(buf + k, n - k, "}");
+}
+
+/* LVGL thread (the SWR scan's): a sweep to the Panel pages that are open */
+void remote_server_swr(const char *json) {
+    char *line;
+
+    if (!atomic_load(&npanel) || !(line = malloc(strlen(json) + 5)))
+        return;
+    sprintf(line, "swr %s", json);
+    panel_broadcast(line);
+    free(line);
 }
 
 /* Any thread (the CW decoder's) */
