@@ -3595,7 +3595,10 @@ the rows go without theirs; your transmissions are in it, in blue, in their
 slot. The time is the slot's start (12:00:15), for each row of the slot and
 for your TX: read as the slot's tick came, it was 1 to 3 s late on a busy
 band, the slot's last decodes running first. Each row has the message, and
-on the right the country with its flag, the distance (when the sender sent
+on the right the station's time offset (WSJT-X's DT, "+0.2 s": where it
+started in the slot minus 0.5 s; the radio's audio path adds about the same
+to every station, so look at how they differ, or at all of them moving
+together: then it is your clock), the country with its flag, the distance (when the sender sent
 a grid and your QTH is set) and the SNR. The country comes from AD1C's
 cty.dat (SP2KMO's upstream PR #282). Settings > Display > INTERFACE >
 FT8/FT4 info picks what goes next to the SNR: km, mi, Country, Country + km
@@ -3619,7 +3622,7 @@ counts from the next time the app opens. In the 1bit theme a CQ not worked
 has a heavy left border instead of the edge.
 
 The tiles (View: Tiles). One tile a station heard in the last 2 minutes:
-flag, call, signal (one to five bars, -24 to -4 dB), country and distance,
+flag, call, signal (one to five bars, -24 to -4 dB), its DT, country and distance,
 and a tag: "calls you" with its report (the tile red for a minute after its call,
 or until the MFK selects it: seen; the text white on it), NEW (a CQ from a country not in your log), CQ
 (or CQ POTA), worked (a CQ of a station worked before), called you (once
