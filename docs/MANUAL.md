@@ -3585,7 +3585,8 @@ Buttons:
 The lane. Over the waterfall, each station on the tiles (heard in the last
 2 minutes, as Show lets it) has its call written over its offset, on two
 lines where calls would meet; a call with no room on either is left out
-(its tile has it). Red: a station that called you in the last 3 minutes.
+(its tile has it). Red: a station that called you in the last minute,
+until you select its tile.
 White: a CQ. Grey: the others. Yellow: your TX offset ("TX") and, in the
 tiles, the station selected.
 
@@ -3619,11 +3620,11 @@ has a heavy left border instead of the edge.
 
 The tiles (View: Tiles). One tile a station heard in the last 2 minutes:
 flag, call, signal (one to five bars, -24 to -4 dB), country and distance,
-and a tag: "calls you" with its report (the tile red for 3 minutes after its
-call, the text white on it), NEW (a CQ from a country not in your log), CQ
+and a tag: "calls you" with its report (the tile red for a minute after its call,
+or until the MFK selects it: seen; the text white on it), NEW (a CQ from a country not in your log), CQ
 (or CQ POTA), worked (a CQ of a station worked before), called you (once
 red, or logged since), QSO (in a QSO with someone else). The stations that
-call you come first, the newest call first, then the NEW CQs, the CQs, the
+called you in the last 3 minutes come first, red or seen, the newest call first, then the NEW CQs, the CQs, the
 CQs worked, the others; the strongest first in each. A QSO logged ends its
 station's red. Nine a page, the page under them (1/2) when there are more.
 The MFK goes from tile to tile, its station's offset marked on the
@@ -3872,8 +3873,9 @@ First steps:
    reduction, noise blanker and notch are off, and power is capped at 7 W;
    all go back when you leave.
 4. The board shows the stations of the band as cards. Heartbeat (page 1)
-   tells them you are here; those that hear you answer and come first, in
-   red for 3 minutes, "heard you" with their report. Turn the MFK onto a card and press:
+   tells them you are here; those that hear you answer and come first,
+   "heard you" with their report; red only for a message to you (not a heartbeat's answer), for a minute or
+   until the MFK selects the card. Turn the MFK onto a card and press:
    the conversations open on that station.
 5. ESC or the top knob stops sending; the next ESC leaves the app.
 
@@ -3894,8 +3896,8 @@ those that heard you first (a heartbeat answered, a call), then the others,
 newest first. A card shows the flag, the call, the signal as you hear it,
 the country and distance (from their locator, else from their country's
 middle, "~"), and a tag: "2 new" (messages for you not read), "heard you
--12" (their report; the card red for 3 minutes after their answer, then
-plain with the tag in grey), else what they sent last (CQ, HB, X6100). The selected
+-12" (their report). The card is red for a minute after a message to you (a heartbeat's
+answer alone does not light it), or until the MFK selects it, then plain with the tag in grey, else what they sent last (CQ, HB, X6100). The selected
 card is framed; the MFK goes from card to card, its press opens the
 conversations. On the right of the TX line: the stations heard and "HB:
 say you're here", then after a heartbeat its time and how many heard it,

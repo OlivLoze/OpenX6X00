@@ -226,6 +226,9 @@ typedef struct {
 static void lane_update(void);
 static void board_update(void);
 
+static bool      board_on;              /* View: the tiles show, else the traffic (the list); kept while the GUI runs */
+static char      board_sel_call[16];    /* the tile selected, "" none */
+
 /* A decode with its sender: NEW when its country is not in the log, and its station on the tiles and the lane, which
  * so take what the list shows (Show: CQ leaves the other QSOs out of all three) */
 static void row_apply(void *arg) {
@@ -235,6 +238,8 @@ static void row_apply(void *arg) {
     if (j->cd.cell_type == CELL_RX_CQ || j->cd.cell_type == CELL_RX_MSG || j->cd.cell_type == CELL_RX_TO_ME) {
         j->cd.new_dxcc = j->cd.cty_prefix[0] && !ft8_worked_has(j->cd.cty_prefix);
         ft8_heard_add(&j->cd, lv_tick_get());
+        if (j->cd.cell_type == CELL_RX_TO_ME && board_on && !strcmp(board_sel_call, j->cd.meta.call_de))
+            ft8_heard_seen(board_sel_call);     /* its tile selected: seen already */
         lane_update();
         board_update();
     }
@@ -268,8 +273,6 @@ static void worked_add_call(const char *call, void *ud) {
 
 static lv_obj_t *lane;
 static lv_obj_t *board;                 /* the tiles, over the hidden list */
-static bool      board_on;              /* View: the tiles show, else the traffic (the list); kept while the GUI runs */
-static char      board_sel_call[16];    /* the tile selected, "" none */
 static lv_timer_t *heard_timer;         /* each second: the red of 3 minutes, the stations of 2 */
 
 static lv_coord_t lane_x(float hz) {
@@ -454,6 +457,7 @@ static void board_move(int step) {
     int k = board_sel >= 0 ? (board_sel + step + board_n) % board_n : 0;
 
     snprintf(board_sel_call, sizeof(board_sel_call), "%s", board_st[k]->cd.meta.call_de);
+    ft8_heard_seen(board_sel_call);    /* selected: the red goes */
     lv_finder_set_cursor(finder, board_st[k]->cd.meta.freq_hz);
     board_update();
     lane_update();
@@ -490,6 +494,7 @@ static void card_clicked_cb(lv_event_t *e) {
 
     if (k >= board_n) return;
     snprintf(board_sel_call, sizeof(board_sel_call), "%s", board_st[k]->cd.meta.call_de);
+    ft8_heard_seen(board_sel_call);
     board_update();
     lane_update();
     board_call(board_sel >= 0 ? board_sel : k);

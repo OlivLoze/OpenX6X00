@@ -22,7 +22,10 @@ extern "C" {
 
 #define FT8_HEARD_MAX       64
 #define FT8_HEARD_KEEP_MS   (2 * 60 * 1000)     /* a station goes 2 minutes after its last row... */
-#define FT8_CALLS_YOU_MS    (3 * 60 * 1000)     /* ...one that calls us is red this long after its call, and stays */
+#define FT8_CALLS_YOU_MS    (60 * 1000)         /* ...one that calls us is red this long after its call, or until its
+                                                   tile is selected: seen (F4OLI) */
+#define FT8_CALLED_FIRST_MS (3 * 60 * 1000)     /* and stays first and shown this long, red or seen: a tile does not
+                                                   jump pages or vanish as its red goes */
 
 typedef struct {
     cell_data_t cd;             /* its last row: a press calls it as a press on that row does */
@@ -30,6 +33,7 @@ typedef struct {
     uint32_t    called_ms;      /* its last call to us (called) */
     bool        called;         /* it has called us since it was heard first */
     bool        logged;         /* our QSO with it is logged since its last call: no longer red */
+    bool        seen;           /* its tile selected since its last call: no longer red */
     bool        has_report;     /* a call of it gave us a report: report */
     int         report;
 } ft8_heard_t;
@@ -54,16 +58,23 @@ void ft8_heard_add(const cell_data_t *cd, uint32_t now_ms);
 /* The QSO with call is logged: its station's red ends (a new call to us brings it back) */
 void ft8_heard_logged(const char *call);
 
-/* Called us in the last FT8_CALLS_YOU_MS, and not logged since: the red tile, the call red over the waterfall */
+/* Its tile selected: seen, its red ends (a new call to us brings it back) */
+void ft8_heard_seen(const char *call);
+
+/* Called us in the last FT8_CALLED_FIRST_MS, red or not: first on the tiles, and shown under Show: CQ */
+bool ft8_heard_called_lately(const ft8_heard_t *st, uint32_t now_ms);
+
+/* Called us in the last FT8_CALLS_YOU_MS, not seen and not logged since: the red tile, the call red over the waterfall */
 bool ft8_heard_calls_you(const ft8_heard_t *st, uint32_t now_ms);
 
 /* On the tiles and over the waterfall: everything with Show: All, the CQs and those calling us with Show: CQ, as the
- * list shows them (a station seen in a QSO under Show: All goes at once when Show turns to CQ) */
+ * list shows them (a station seen in a QSO under Show: All goes at once when Show turns to CQ); one that called us
+ * stays FT8_CALLED_FIRST_MS, red or seen: selecting it must not hide it (QSO with HA7TM, 22/11) */
 bool ft8_heard_shown(const ft8_heard_t *st, bool show_all, uint32_t now_ms);
 
-/* The stations shown, at most max, in the tiles' order: those calling us (the newest call first), then the CQs of a
+/* The stations shown, at most max, in the tiles' order: those that called us lately (the newest call first), then the CQs of a
  * country not in the log, the CQs not worked, the CQs worked, the others; the strongest first in each. Those not
- * heard for FT8_HEARD_KEEP_MS go first (one calling us stays while it is red). Pointers into the list, valid until
+ * heard for FT8_HEARD_KEEP_MS go first (one that called us stays FT8_CALLED_FIRST_MS). Pointers into the list, valid until
  * the next add or clear */
 int ft8_heard_list(const ft8_heard_t **out, int max, bool show_all, uint32_t now_ms);
 
