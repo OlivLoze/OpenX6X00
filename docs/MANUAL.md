@@ -5993,7 +5993,7 @@ the stations both ways, as Station does:
 
 - Clock: the time in UTC, large, and the date; under it, in a framed box, what
   keeps the clock now ("NTP (WiFi)" with ntpd's estimate of its error, "GPS",
-  "RWM 9996 set +0.031 s at 11:12, FT8 held off an hour", "FT8", "Time Sync",
+  "RWM 9996 set +0.031 s at 11:12, FT8 only past 0.5 s", "FT8", "Time Sync",
   "phone", or "Clock chip: not set since the start"); the GPS (fix,
   satellites, grid) and what FT8 says of the clock ("ahead 0.32 s, 7
   stations", "on time", "the stations disagree", "learning in FT8: 3 min"). On
@@ -6027,8 +6027,12 @@ Which source moves the clock, one rule for all, first to last:
    at stratum 4) keep the clock. Nothing on this page moves it then; the
    others only measure, and learn what a right clock reads by them.
 2. A time station, while it is listened to: it moves the clock to the
-   millisecond and holds FT8 off for an hour after (the FT8 stations' own
-   clocks and the receive path move FT8's word by a tenth of a second).
+   millisecond. After it FT8 moves the clock only when its word is 0.5 s or
+   more off, however long since: the FT8 stations' own clocks and the receive
+   path move FT8's word by a tenth of a second, a station does not; half a
+   second is the crystal's drift over days away from the station, and the
+   radio then says so ("the clock drifted ... since the time station: listen
+   to a station again").
 3. FT8 and FT4, with Auto Sync on.
 4. By hand: FT8's Time Sync, pressed as a slot starts, Set from FT8, or the
    phone's clock (the [Browser panel](#browser-panel)'s GPS button).

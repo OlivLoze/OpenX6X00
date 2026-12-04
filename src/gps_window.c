@@ -255,10 +255,8 @@ static void clock_view_update(void) {
         case SRC_STATION:
             hhmm(t, sizeof(t), when);
             lv_label_set_text(l_keep_name, name);
-            if (now - when < CLOCK_SYNC_STATION_HOLD_S)
-                lv_label_set_text_fmt(l_keep_detail, "set %+.3f s at %s, FT8 held off an hour", step, t);
-            else
-                lv_label_set_text_fmt(l_keep_detail, "set %+.3f s at %s", step, t);
+            lv_label_set_text_fmt(l_keep_detail, "set %+.3f s at %s, FT8 only past %.1f s", step, t,
+                                  CLOCK_SYNC_STATION_TRUST_S);
             break;
         case SRC_FT8:
         case SRC_HAND:
@@ -304,8 +302,8 @@ static void clock_view_update(void) {
             tag = "-";      /* absent */
         else if (i == SRC_FT8 && !param_i_get(cfg_ft8_auto_sync))
             tag = "off";
-        else if (i > h || (i == SRC_FT8 && !clock_sync_allowed(CLOCK_BY_FT8, NULL)))
-            tag = "waits";  /* one above keeps the clock, or a time station set it this hour: it measures */
+        else if (i > h || (i == SRC_FT8 && !clock_sync_allowed(CLOCK_BY_FT8, 0, NULL)))
+            tag = "waits";  /* one above keeps the clock, or a time station set it: it measures, steps a drift */
         else
             tag = "ready";  /* nothing above keeps it (the clock chip, set by hand): it may set it */
         lv_label_set_text(src_tag[i], tag);
@@ -326,7 +324,7 @@ static void station_result(const time_station_state_t *st) {
     if (!st->result || st->result_id == result_seen)
         return;
     result_seen = st->result_id;
-    if (!clock_sync_allowed(CLOCK_BY_STATION, &keeper)) {
+    if (!clock_sync_allowed(CLOCK_BY_STATION, -ahead, &keeper)) {
         clock_sync_station_delay_learn(-st->raw);
         msg_update_text_fmt("%s keeps the clock\nThe marker's delay learned: %.3f s", clock_sync_by_name(keeper),
                             -st->raw);
@@ -749,7 +747,7 @@ static void ft8_set_cb(button_data_t *btn) {
 
     (void)btn;
     clock_sync_ft8_get(&w);
-    if (!clock_sync_allowed(CLOCK_BY_HAND, &keeper)) {
+    if (!clock_sync_allowed(CLOCK_BY_HAND, w.step, &keeper)) {
         msg_update_text_fmt("%s keeps the clock: nothing to set from FT8", clock_sync_by_name(keeper));
     } else if (!w.valid || time(NULL) - w.when > FT8_WORD_AGE_S || (w.rc != FTX_SYNC_STEP && w.rc != FTX_SYNC_ON_TIME)) {
         msg_update_text_fmt("FT8 has no word on the clock: open FT8 or FT4 on a busy band");
@@ -776,7 +774,7 @@ static void auto_sync_cb(button_data_t *btn) {
         msg_update_text_fmt("Auto Sync off\nFT8 only measures the clock: Set from FT8 steps it");
         return;
     }
-    clock_sync_allowed(CLOCK_BY_FT8, &keeper);
+    clock_sync_allowed(CLOCK_BY_FT8, 0, &keeper);
     if (keeper != CLOCK_BY_NONE)
         msg_update_text_fmt("Auto Sync on\n%s keeps the clock for now", clock_sync_by_name(keeper));
     else

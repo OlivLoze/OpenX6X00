@@ -1479,7 +1479,13 @@ static void auto_sync_tick(float sec) {
     clock_sync_ft8_rx_dt(NULL);     /* the learned DT into the checks (read from the card once) */
 
     ftx_sync_rc_t rc      = ftx_sync_check(&sync_state, proto, now, mono, &r);
-    bool          allowed = clock_sync_allowed(CLOCK_BY_FT8, &keeper);
+    bool          allowed = clock_sync_allowed(CLOCK_BY_FT8, r.step, &keeper);
+    clock_by_t    last_by = CLOCK_BY_NONE;
+    time_t        last_when;
+    double        last_step;
+    char          last_name[2];
+
+    clock_sync_last(&last_by, last_name, sizeof(last_name), &last_when, &last_step);
 
     clock_sync_ft8_word(rc, r.step, r.median_dt, r.stations, r.slots);
     if (rc == FTX_SYNC_WAIT) return;
@@ -1496,7 +1502,7 @@ static void auto_sync_tick(float sec) {
             break;
     }
     if (!allowed) {
-        auto_sync_log(&r, param_i_get(cfg_ft8_auto_sync) ? "a time station set the clock, measured only"
+        auto_sync_log(&r, param_i_get(cfg_ft8_auto_sync) ? "a time station set the clock, no drift: measured only"
                                                          : "Auto Sync off, measured only", false);
         return;
     }
@@ -1536,7 +1542,13 @@ static void auto_sync_tick(float sec) {
                 snprintf(what, sizeof(what), "moved %+.3f s", r.step);
                 auto_sync_log(&r, what, true);
             }
-            msg_schedule_text_fmt("Auto Sync: clock moved %+.2f s by the decodes of %d stations", r.step, r.stations);
+            if (last_by == CLOCK_BY_STATION)    /* a drift since the station: worth hearing one again */
+                msg_schedule_text_fmt("Auto Sync: the clock drifted %+.2f s since the time station, moved by the "
+                                      "decodes of %d stations: listen to a station again (GPS / Clock)", r.step,
+                                      r.stations);
+            else
+                msg_schedule_text_fmt("Auto Sync: clock moved %+.2f s by the decodes of %d stations", r.step,
+                                      r.stations);
             break;
         case FTX_SYNC_WAIT:
             break;

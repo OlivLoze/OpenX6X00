@@ -153,17 +153,16 @@ clock_by_t clock_sync_keeper(int *err_ms) {
     return by;
 }
 
-bool clock_sync_allowed(clock_by_t by, clock_by_t *keeper) {
+bool clock_sync_allowed(clock_by_t by, double step, clock_by_t *keeper) {
     clock_by_t k = clock_sync_keeper(NULL);
 
     pthread_mutex_lock(&lock);
-    clock_by_t lb    = last_by;
-    long       since = last_when ? (long)(time(NULL) - last_when) : -1;
+    clock_by_t lb = last_by;
     pthread_mutex_unlock(&lock);
 
     if (keeper)
         *keeper = k;
-    return clock_sync_may_step(by, k, lb, since, param_i_get(cfg_ft8_auto_sync));
+    return clock_sync_may_step(by, k, lb, step, param_i_get(cfg_ft8_auto_sync));
 }
 
 /* Into the clock chip too, in UTC as the kernel reads it at boot: sh_run runs it on a thread of its own (hwclock
