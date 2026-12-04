@@ -79,6 +79,10 @@ bool clock_sync_allowed(clock_by_t by, clock_by_t *keeper);
  * the caller did (clock_sync_allowed). False when the clock can't be set. Any thread */
 bool clock_sync_step(double step, clock_by_t by, const char *name);
 
+/* Two minutes after the start, with neither NTP nor the GPS: if nothing set the clock since, say so (F4OLI: each start
+ * the clock is set again). LVGL thread */
+void clock_sync_start_check(void);
+
 /* The last move here, false none since the start */
 bool clock_sync_last(clock_by_t *by, char *name, size_t size, time_t *when, double *step);
 

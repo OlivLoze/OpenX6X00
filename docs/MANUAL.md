@@ -5983,44 +5983,59 @@ birdie and is not kept.
 
 ### GPS / Clock
 
-APP (page 3) > GPS / Clock: the GPS (satellites in view and in use, the fix,
-its date and time, the position, the grid and gpsd's state) and the clock:
-what keeps it, what the FT8 decodes say of it, and a time station's minute
-marker. The clock part is F4OLI's (OlivLoze's fork), merged with FT8's Auto
-Sync.
+APP (page 3) > GPS / Clock: the GPS (fix, satellites in use and in view, the
+grid, gpsd's state) and the clock: what keeps it, what the FT8 decodes say of
+it, and a time station's minute marker. The clock part is F4OLI's (OlivLoze's
+fork, two views after his mockups), merged with FT8's Auto Sync.
 
-- Satellites, fix: the satellites the GPS sees and uses, and the fix ("25/8,
-  3D", "25/0, no fix"). It keeps the last count gpsd gave, as not all of
-  gpsd's reports carry one once there is a fix.
-- Clock: the time in UTC and what keeps it ("kept by NTP (2 ms)": ntpd's
-  estimate of the clock's error; "kept by GPS"), else the last move here ("RWM 9996 +0.031 s 3 min ago", "8
-  stations -0.42 s 1 h ago"), else "clock chip".
-- FT8 says: what the FT8 and FT4 decodes say of the clock while that app is
-  open, Auto Sync on or off ("0.42 s ahead, 7 stations, 2 min ago", "on time",
-  "the stations disagree", "too far, Time Sync in FT8").
-- Time station: what the station listened to gives ("listening", "marker 20
-  s ago, 24 dB", "RWM 9996: behind 0.031 s, 24 dB", "no markers until :40").
+Two views, View changes between them (Listen goes to Station); the MFK steps
+the stations both ways, as Station does:
+
+- Clock: the time in UTC, large, and the date; under it, in a framed box, what
+  keeps the clock now ("NTP (WiFi)" with ntpd's estimate of its error, "GPS",
+  "RWM 9996 set +0.031 s at 11:12, FT8 held off an hour", "FT8", "Time Sync",
+  "phone", or "Clock chip: not set since the start"); the GPS (fix,
+  satellites, grid) and what FT8 says of the clock ("ahead 0.32 s, 7
+  stations", "on time", "the stations disagree", "learning in FT8: 3 min"). On
+  the right, the sources in their order (below), the one that keeps the clock
+  green with KEEPS IT, the others "ready" (nothing above keeps the clock: they
+  may set it), "waits" (they measure, they may not set it), "off" (FT8 with
+  Auto Sync off) or "-" (absent).
+- Station: the station listened to, a chip LISTENING or WAITS FOR :10 (a
+  minute it sends no marker in), and what keeps the clock. The minute on a
+  dial: the marker at the top, the second hand, 15 and 45, and the next
+  marker's countdown. The marker tone's level (dB over the noise, five times a
+  second), the last four markers heard (their time, how far the clock is off,
+  their level, "agree" when one is within 30 ms of the one before: a result;
+  while NTP or the GPS keeps the clock, "delay 0.031 s": what the radio learns,
+  the clock being right), and the hour as a bar, the minutes with a marker
+  green, now marked.
 
 | Button | |
 |---|---|
-| Station | RWM 4996, 9996 (the first), 14996 kHz; WWV 2500, 5000, 10000, 15000, 20000 kHz; WWVH 5000, 10000, 15000 kHz; CHU 3330, 7850, 14670 kHz |
+| View: Clock / Station | the clock and its sources, or the time station |
+| Station | RWM 4996, 9996 (the first), 14996 kHz; BPM 5000, 10000, 15000 kHz; WWV 2500, 5000, 10000, 15000, 20000 kHz; WWVH 5000, 10000, 15000 kHz; CHU 3330, 7850, 14670 kHz |
 | Listen | tunes the station in USB and listens to its minute marker; Stop listening. Closing the page gives the frequency and mode back |
+| Set from FT8 | the clock moved by what FT8 says (its word of the last 10 minutes, the clock not moved since), as Time Sync by hand |
 | Auto Sync | On: in FT8 and FT4 the clock follows the decodes (see [FT8 and FT4](#ft8-and-ft4)). Off by default |
 
-Which source moves the clock, one rule for all:
+Which source moves the clock, one rule for all, first to last:
 
-1. The GPS (a fix in the last 10 s) and NTP (ntpd synchronised to a source,
-   asked directly: the kernel's own flag stays "unsynchronised" for up to 17
-   minutes after any step) keep the clock. Nothing on this page moves it
-   then; the others only measure, and learn what a right clock reads by them.
+1. NTP (ntpd synchronised to a source, asked directly: the kernel's own flag
+   stays "unsynchronised" for up to 17 minutes after any step) and the GPS (a
+   fix in the last 10 s; ntpd takes the internet's servers before it, the GPS
+   at stratum 4) keep the clock. Nothing on this page moves it then; the
+   others only measure, and learn what a right clock reads by them.
 2. A time station, while it is listened to: it moves the clock to the
    millisecond and holds FT8 off for an hour after (the FT8 stations' own
    clocks and the receive path move FT8's word by a tenth of a second).
 3. FT8 and FT4, with Auto Sync on.
-4. By hand: FT8's Time Sync, pressed as a slot starts, or the phone's clock
-   (the [Browser panel](#browser-panel)'s GPS button).
+4. By hand: FT8's Time Sync, pressed as a slot starts, Set from FT8, or the
+   phone's clock (the [Browser panel](#browser-panel)'s GPS button).
 
-Every move goes into the clock chip too.
+Every move goes into the clock chip too. Two minutes after a start with
+neither WiFi nor a GPS, if nothing set the clock, the radio says so ("Clock
+not set since the start").
 
 #### From a time station
 
@@ -6032,6 +6047,11 @@ s (the clock chip keeps it so): which minute it is, is the clock's own.
   minute in the minutes :10 to :29 and :40 to :59; in the others there is
   none, and the row says until when. Its 100 ms second pulses are told apart.
   Heard across Europe.
+- BPM (China, 5, 10 and 15 MHz): a 1000 Hz tone 300 ms on each minute, sent
+  20 ms early (the radio takes it off). UTC from :00 to :09, :15 to :24, :30
+  to :39 and :45 to :54; UT1 (up to 0.9 s off UTC) from :25 to :29 and :55 to
+  :59, and its carrier alone at :10-:14 and :40-:44: those minutes' markers
+  are left out. From Europe at times on 10 and 15 MHz.
 - WWV (Colorado, 2.5 to 20 MHz): a 1000 Hz tone 800 ms on each minute (1500
   Hz at the hour, not taken). WWVH (Hawaii, on WWV's frequencies) sends 1200
   Hz: each is listened to on its own tone, the other one not heard.

@@ -13,6 +13,9 @@
 #include "cfg/cfg_api.h"
 #include "ft8/time_sync.h"
 #include "ft8/utils.h"
+#include "msg.h"
+
+#include "lvgl/lvgl.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -208,6 +211,25 @@ bool clock_sync_last(clock_by_t *by, char *name, size_t size, time_t *when, doub
     snprintf(name, size, "%s", last_name);
     pthread_mutex_unlock(&lock);
     return any;
+}
+
+#define START_CHECK_MS (2 * 60 * 1000)
+
+static void start_check_cb(lv_timer_t *t) {
+    clock_by_t by;
+    char       name[8];
+    time_t     when;
+    double     step;
+
+    (void)t;
+    if (clock_sync_keeper(NULL) != CLOCK_BY_NONE || clock_sync_last(&by, name, sizeof(name), &when, &step))
+        return;
+    msg_update_text_fmt("Clock not set since the start (no WiFi, no GPS): APP > GPS / Clock > Listen, "
+                        "or FT8 with Auto Sync on");
+}
+
+void clock_sync_start_check(void) {
+    lv_timer_set_repeat_count(lv_timer_create(start_check_cb, START_CHECK_MS, NULL), 1);
 }
 
 /* ---- FT8 ---- */

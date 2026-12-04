@@ -108,7 +108,7 @@ static void test_learn(void) {
 /* ---- the minute marker, on audio made up here ---- */
 
 #define FS      TIME_STATION_FS
-#define T0      1763290800.0        /* a minute's start (true time): 2026-11-16 11:00 UTC */
+#define T0      1763291700.0        /* a minute's start (true time): 2026-11-16 11:15 UTC, one every station marks */
 
 typedef enum { RWM, WWV, WWVH, CHU, NONE } kind_t;
 
@@ -242,6 +242,14 @@ static void test_quiet(void) {
     CHECK(time_station_quiet_until(rwm, 30) == 40 && time_station_quiet_until(rwm, 39) == 40, "RWM :30-:39: until :40");
     CHECK(time_station_quiet_until(rwm, 45) == -1, "RWM :45: markers");
     CHECK(time_station_quiet_until(wwv, 5) == -1, "WWV: every minute");
+
+    int bpm = station("BPM 10000");
+
+    CHECK(bpm >= 0 && time_station_quiet_until(&time_stations[bpm], 12) == 15, "BPM :10-:14 (its carrier): until :15");
+    CHECK(bpm >= 0 && time_station_quiet_until(&time_stations[bpm], 27) == 30, "BPM :25-:29 (UT1): until :30");
+    CHECK(bpm >= 0 && time_station_quiet_until(&time_stations[bpm], 50) == -1, "BPM :50: markers");
+    CHECK(time_station_next_s(station("RWM 9996"), (time_t)T0 - 600 + 30) == 270, "RWM at :05:30: next marker at :10");
+    CHECK(time_station_next_s(station("WWV 10000"), (time_t)T0 + 30) == 30, "WWV: the next minute's");
 }
 
 int main(void) {
