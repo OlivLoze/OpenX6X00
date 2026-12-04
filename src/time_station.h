@@ -33,7 +33,7 @@ typedef struct {
     int         advance_ms; /* sent this early (BPM 20 ms) */
     uint64_t    minutes;    /* bit m: the start of minute m has a UTC marker (RWM keys none from :00 to :09 and :30 to
                                :39, BPM sends UT1 from :25 to :29 and :55 to :59, its carrier alone :10-:14, :40-:44;
-                               WWV's and CHU's hour marker is longer) */
+                               WWV's hour has its 1500 Hz tone) */
 } time_station_t;
 
 extern const time_station_t time_stations[];

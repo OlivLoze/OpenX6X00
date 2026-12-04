@@ -34,9 +34,9 @@
 
 #define RWM_MIN  0x0FFFFF003FFFFC00ULL   /* :10-:29, :40-:59 */
 #define BPM_MIN  0x007FE0FFC1FF83FFULL   /* UTC :00-:09, :15-:24, :30-:39, :45-:54 */
-#define ALL_MIN  0x0FFFFFFFFFFFFFFEULL   /* all but :00: WWV's hour has its 1500 Hz tone, CHU's a longer marker */
+#define ALL_MIN  0x0FFFFFFFFFFFFFFEULL   /* all but :00: WWV's hour has its 1500 Hz tone */
 
-/* Heard best from France first: RWM, then BPM (F4OLI), WWV, WWVH, CHU */
+/* Heard best from France first: RWM, then BPM (F4OLI), WWV, WWVH. CHU shut down for good on 22 June 2026 (#261) */
 const time_station_t time_stations[] = {
     {"RWM 4996", 4996000, 4995000, 1000, 500, 0, RWM_MIN},
     {"RWM 9996", 9996000, 9995000, 1000, 500, 0, RWM_MIN},
@@ -52,9 +52,6 @@ const time_station_t time_stations[] = {
     {"WWVH 5000", 5000000, 5000000, 1200, 800, 0, ALL_MIN},
     {"WWVH 10000", 10000000, 10000000, 1200, 800, 0, ALL_MIN},
     {"WWVH 15000", 15000000, 15000000, 1200, 800, 0, ALL_MIN},
-    {"CHU 3330", 3330000, 3330000, 1000, 500, 0, ALL_MIN},
-    {"CHU 7850", 7850000, 7850000, 1000, 500, 0, ALL_MIN},
-    {"CHU 14670", 14670000, 14670000, 1000, 500, 0, ALL_MIN},
 };
 const int time_stations_n = sizeof(time_stations) / sizeof(time_stations[0]);
 

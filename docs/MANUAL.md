@@ -6014,7 +6014,7 @@ the stations both ways, as Station does:
 | Button | |
 |---|---|
 | View: Clock / Station | the clock and its sources, or the time station |
-| Station | RWM 4996, 9996 (the first), 14996 kHz; BPM 5000, 10000, 15000 kHz; WWV 2500, 5000, 10000, 15000, 20000 kHz; WWVH 5000, 10000, 15000 kHz; CHU 3330, 7850, 14670 kHz |
+| Station | RWM 4996, 9996 (the first), 14996 kHz; BPM 5000, 10000, 15000 kHz; WWV 2500, 5000, 10000, 15000, 20000 kHz; WWVH 5000, 10000, 15000 kHz |
 | Listen | tunes the station in USB and listens to its minute marker; Stop listening. Closing the page gives the frequency and mode back |
 | Set from FT8 | the clock moved by what FT8 says (its word of the last 10 minutes, the clock not moved since), as Time Sync by hand |
 | Auto Sync | On: in FT8 and FT4 the clock follows the decodes (see [FT8 and FT4](#ft8-and-ft4)). Off by default |
@@ -6055,15 +6055,14 @@ s (the clock chip keeps it so): which minute it is, is the clock's own.
 - WWV (Colorado, 2.5 to 20 MHz): a 1000 Hz tone 800 ms on each minute (1500
   Hz at the hour, not taken). WWVH (Hawaii, on WWV's frequencies) sends 1200
   Hz: each is listened to on its own tone, the other one not heard.
-- CHU (Ottawa, 3330, 7850 and 14670 kHz): a 1000 Hz tone 500 ms on the
-  minute, told apart from its 300 ms second pulses.
 
 Two markers 1 to 5 minutes apart that agree within 30 ms move the clock
 ("Clock moved +0.031 s by RWM 9996"); within 20 ms it is right and left
 alone. While NTP or the GPS keeps the clock, a station heard teaches the
 delay from the station to the measure instead (the receive path, the
 distance), kept in `/mnt/clock_sync.conf` with FT8's learned DT; listen to
-one once at home to calibrate. DCF77, MSF and TDF (#275) send below the
+one once at home to calibrate. CHU (Ottawa) shut down for good on 22 June
+2026 (#261). DCF77, MSF and TDF (#275) send below the
 radio's HF range; EBC and IAM are not done yet.
 
 ### Channels
@@ -9804,7 +9803,7 @@ second. WiFi (NTP) or GPS sets it, and in the field the phone's clock (the
 for a clock that neither keeps), and Auto Sync (on the
 [GPS / Clock](#gps--clock) page), which keeps the clock right from the FT8
 decodes once Time Sync has it within about 2 s. A time station (RWM, WWV,
-WWVH, CHU) on the same page sets it to the millisecond.
+WWVH, BPM) on the same page sets it to the millisecond.
 
 #### The clock is back at the same time after every power-off
 
