@@ -2024,10 +2024,10 @@ static void add_rx_text(int16_t snr, const char *text, const slot_info_t *slot, 
     }
 
     cell_data_t row = {.odd = odd, .meta = meta};
-    float       ws  = audio_worker_window_start(audio_worker);
 
-    /* WSJT-X's DT: where it started in the slot, minus the 0.5 s FT8 and FT4 key at; FT2 starts when it can */
-    row.dt = isfinite(ws) && !is_ft2() ? time_sec + ws - 0.5f : NAN;
+    /* WSJT-X's DT, as Auto Sync reads it: where it started in the slot, minus the 0.5 s FT8 and FT4 key at; FT2
+     * starts when it can */
+    row.dt = is_ft2() ? NAN : ftx_sync_dt(dec_proto, slot->rx_start_ns, time_sec);
 
     if (meta.to_me)
         row.cell_type = CELL_RX_TO_ME;
