@@ -49,6 +49,31 @@
   .fo-note{color:var(--dim);font-size:14px}
   .fo-pane[hidden]{display:none}
   #st.error{color:var(--err)}
+  .fo-btns [hidden],.fo-chips[hidden],.fo-bar [hidden]{display:none}
+  .fo-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .fo-bar .grow{margin-right:auto}
+  .fo-ed{border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:10px;background:var(--panel)}
+  .fo-ed[hidden]{display:none}
+  .fo-ed label{display:grid;gap:4px;font:11px var(--f-num,ui-monospace,monospace);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+  .fo-ed input[type=text],.fo-ed textarea{font:15px var(--f-body,system-ui);text-transform:none;letter-spacing:0;padding:8px 10px;border-radius:5px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+  .fo-types{display:flex;flex-wrap:wrap;gap:6px}
+  .fo-types button{font-size:13px;padding:5px 10px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer}
+  .fo-types button[aria-pressed=true]{border-color:#ff9100;color:#ff9100}
+  .fo-ph{display:grid;grid-template-columns:96px 1fr;gap:10px;align-items:center}
+  .fo-ph img,.fo-ph .none{width:96px;height:72px;object-fit:cover;border-radius:6px;border:1px dashed var(--line);display:grid;place-items:center;color:var(--dim);font-size:12px}
+  .fo-thumb{width:30px;height:30px;border-radius:5px;object-fit:cover}
+  .fo-warn{font-size:13px;color:var(--solar,#ffd860)}
+  .fo-cross{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;z-index:500;pointer-events:none}
+  .fo-cross:before,.fo-cross:after{content:"";position:absolute;background:var(--ok)}
+  .fo-cross:before{left:21px;top:0;width:2px;height:44px}.fo-cross:after{top:21px;left:0;height:2px;width:44px}
+  .fo-cross[hidden]{display:none}
+  #fo-mapwrap{position:relative}
+  .fo-useit{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:600}
+  .fo-useit[hidden]{display:none}
+  .fo-plan{display:grid;gap:6px;font-size:14px}
+  .fo-plan .c{border:1px solid rgba(255,145,0,.4);border-radius:6px;padding:8px;display:grid;gap:6px}
+  .fo-plan select{font:14px inherit;padding:4px}
+  .fo-ex{border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:10px}
 </style>
 
 <div class="fo">
@@ -67,13 +92,34 @@
   <div class="fo-chips" id="fo-progs"></div>
 
   <div class="fo-pane" id="p-map">
-    <div id="fo-map"></div>
+    <div id="fo-mapwrap"><div id="fo-map"></div><div class="fo-cross" id="fo-cross" hidden></div>
+      <button type="button" class="primary fo-useit" id="fo-useit" hidden>Use the crosshair here</button></div>
+    <p class="fo-note" style="font-size:12px;margin:6px 0 0">A long press on the map makes a place of our own there.</p>
   </div>
   <div class="fo-pane" id="p-near" hidden>
     <div class="fo-list" id="fo-near"></div>
   </div>
   <div class="fo-pane" id="p-xota" hidden>
-    <p class="fo-note">Our own places, with a photo, and the exchange with another radio (.xota, .zip): the next step of the app. XOTA's places are on the map and in Near already.</p>
+    <div class="fo-bar"><b class="grow">Our places</b><button type="button" class="primary" id="x-new">+ New place</button></div>
+    <div class="fo-ed" id="x-ed" hidden>
+      <label>Name<input type="text" id="x-name" maxlength="60" autocomplete="off"></label>
+      <label>Type<div class="fo-types" id="x-types"></div></label>
+      <label>Position<span class="fo-row"><span id="x-pos" style="text-transform:none;letter-spacing:0;color:var(--text)">-</span><span id="x-loc"></span></span></label>
+      <div class="fo-bar"><button type="button" id="x-cross">Pick on the map</button><button type="button" id="x-here">My position</button></div>
+      <div class="fo-warn" id="x-near" hidden></div>
+      <div class="fo-ph"><span id="x-phshow"><span class="none">no photo</span></span>
+        <label style="text-transform:none;letter-spacing:0">Photo (taken with the phone, made 640 px)<input type="file" id="x-photo" accept="image/*" capture="environment"></label></div>
+      <label>Note<textarea id="x-note" rows="2" maxlength="500"></textarea></label>
+      <div class="fo-btns"><button type="button" id="x-cancel">Cancel</button><button type="button" class="go" id="x-save">Save</button>
+        <button type="button" class="wide" id="x-del" style="color:var(--err)">Delete this place</button></div>
+    </div>
+    <div class="fo-list" id="x-list"></div>
+    <div class="fo-ex">
+      <b>Exchange with another radio</b>
+      <div class="fo-bar"><button type="button" id="x-exp">Download .xota (with photos)</button><button type="button" id="x-gpx">Download GPX (eTrex)</button></div>
+      <label class="fo-k">Import a .xota<input type="file" id="x-imp" accept=".xota,application/json"></label>
+      <div class="fo-plan" id="x-plan"></div>
+    </div>
   </div>
   <div class="fo-pane" id="p-maps" hidden>
     <p class="fo-note">Downloading the map tiles around you or elsewhere (the MAPS tile of the radio): a later step. Map levels on the card now: <b id="fo-levels">...</b></p>
@@ -88,6 +134,7 @@
       <a class="go wide" id="s-gmaps" target="_blank" rel="noopener">Directions in Google Maps</a>
       <a id="s-amaps" target="_blank" rel="noopener">Apple Maps</a>
       <button type="button" id="s-copy">Copy the position</button>
+      <button type="button" class="wide" id="s-edit" hidden>Edit this place</button>
     </div>
   </div>
   <div class="status" id="st"></div>
@@ -127,6 +174,7 @@
     return A[Math.floor(lon / 20)] + A[Math.floor(lat / 10)] + Math.floor(lon % 20 / 2) + Math.floor(lat % 10) +
            A[Math.floor(lon % 2 * 12)].toLowerCase() + A[Math.floor(lat % 1 * 24)].toLowerCase();
   }
+  function mine(r) { return r[1].indexOf("XOTA-P") === 0; }   /* one of our own places (the XOTA tab) */
   function esc(s) { return String(s).replace(/[&<>"]/g, function(c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
 
   /* ---- the programme chips */
@@ -151,6 +199,7 @@
     $progs.prop("hidden", t === "xota" || t === "maps");
     if (t === "map") map.invalidateSize();
     if (t === "near") loadNear();
+    if (t === "xota") loadPerso();
   });
 
   /* ---- the map: the radio's own tiles, levels 13, 15 and 17 only (tuiles_carte.py and MAPS write these). Each level
@@ -173,7 +222,7 @@
   function icon(r, isSel) {
     const p = PROG[r[0]] || ["?", "#ccc"];
     return L.divIcon({className: "", iconSize: isSel ? [26, 26] : [18, 18],
-                      html: '<div class="fo-ref' + (r[6] ? " done" : "") + (isSel ? " sel" : "") + '" style="--pc:' + p[1] + '">' + r[0] + "</div>"});
+                      html: '<div class="fo-ref' + (r[6] ? " done" : "") + (isSel ? " sel" : "") + (mine(r) ? " mine" : "") + '" style="--pc:' + (mine(r) ? "#ff9100" : p[1]) + '">' + (mine(r) ? "P" : r[0]) + "</div>"});
   }
   /* Places that touch on the screen go in one group, its count on it; a press on a group zooms in */
   function draw() {
@@ -238,6 +287,7 @@
     $("#s-ll").text(r[3].toFixed(5) + " N · " + r[4].toFixed(5) + " E");
     $("#s-gmaps").attr("href", "https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=" + ll);
     $("#s-amaps").attr("href", "https://maps.apple.com/?dirflg=w&daddr=" + ll);
+    $("#s-edit").prop("hidden", !mine(r));
     $("#fo-sheet").prop("hidden", false);
     arrows();
   }
@@ -280,7 +330,7 @@
   /* ---- the arrows: toward each place from the phone, turned by the compass when it is on */
   function arrows() {
     const h = heading === null ? 0 : heading;
-    $("#fo-near .fo-arw").each(function() { this.style.transform = "rotate(" + ((+this.getAttribute("data-b") - h + 360) % 360) + "deg)"; });
+    $(".fo-list .fo-arw").each(function() { this.style.transform = "rotate(" + ((+this.getAttribute("data-b") - h + 360) % 360) + "deg)"; });
     if (sel) {
       if (me) {
         const k = km([me.lat, me.lon], [sel[3], sel[4]]), b = bearing([me.lat, me.lon], [sel[3], sel[4]]);
@@ -304,6 +354,168 @@
       DeviceOrientationEvent.requestPermission().then(function(s) { if (s === "granted") on(); else status("Compass refused", true); }, function(e) { status("Compass: " + e, true); });
     else if (window.DeviceOrientationEvent) on();
     else status("No compass in this browser", true);
+  });
+
+
+  /* ---- the XOTA tab: our own places (fieldops.py keeps them in xota_perso.json, a copy for the radio's screen) */
+  let perso = [], types = [], ed = null, picking = false;
+  function loadPerso() {
+    return $.get("/api/fieldops/perso").then(function(d) { perso = d.spots; types = d.types; listPerso(); });
+  }
+  function from() { return me ? [me.lat, me.lon] : [map.getCenter().lat, map.getCenter().lng]; }
+  function listPerso() {
+    const at = from(), $l = $("#x-list").empty();
+    perso.sort(function(a, b) { return km(at, [a.lat, a.lon]) - km(at, [b.lat, b.lon]); });
+    if (!perso.length) $l.append('<div class="fo-li"><span></span><span class="fo-note">No place of our own yet: + New place, or a long press on the map</span></div>');
+    perso.forEach(function(x, i) {
+      const k = km(at, [x.lat, x.lon]), b = bearing(at, [x.lat, x.lon]);
+      $('<div class="fo-li"></div>').attr("data-x", i).html(
+        (x.photo ? '<img class="fo-thumb" alt="" src="/fieldops/photo/' + esc(x.ref) + '.jpg?t=' + encodeURIComponent(x.changed) + '">' : '<span class="fo-ty" style="--pc:#ff9100">P</span>') +
+        "<span><b>" + esc(x.name) + "</b><small>" + esc(x.type) + " · " + esc(x.ref) + " · " + esc(x.by || "?") +
+        (x.changed_by && x.changed_by !== x.by ? ", changed by " + esc(x.changed_by) : "") + "</small></span>" +
+        '<span class="d">' + dist(k) + "<small>" + card(b) + " " + Math.round(b) + "°</small></span>" +
+        '<span class="fo-arw" data-b="' + b.toFixed(0) + '">↑</span>').appendTo($l);
+    });
+    arrows();
+  }
+  $("#x-list").on("click", ".fo-li[data-x]", function() { openEd(perso[+this.getAttribute("data-x")]); });
+  $("#x-new").on("click", function() { loadPerso().then(function() { openEd(null); }); });
+
+  function openEd(x, at) {
+    const pos = x ? [x.lat, x.lon] : at || from();
+    ed = {ref: x ? x.ref : "", type: x ? x.type : (types[0] || "Bunker"), lat: pos[0], lon: pos[1], photo: null};
+    $("#x-name").val(x ? x.name : ""); $("#x-note").val(x ? x.note : ""); $("#x-photo").val("");
+    $("#x-phshow").html(x && x.photo ? '<img alt="" src="/fieldops/photo/' + esc(x.ref) + '.jpg?t=' + encodeURIComponent(x.changed) + '">' : '<span class="none">no photo</span>');
+    const $t = $("#x-types").empty();
+    types.forEach(function(t) { $('<button type="button"></button>').text(t).attr("aria-pressed", String(t === ed.type)).appendTo($t); });
+    $("#x-del").prop("hidden", !ed.ref).text("Delete this place").removeData("armed");
+    showPos();
+    $("#x-ed").prop("hidden", false);
+    if ($("#p-xota").prop("hidden")) $(".fo-tabs button[data-tab=xota]").trigger("click");
+    $("#x-ed")[0].scrollIntoView({behavior: "smooth", block: "start"});
+    $("#x-name").trigger("focus");
+  }
+  $("#x-types").on("click", "button", function() {
+    ed.type = this.textContent;
+    $("#x-types button").each(function() { this.setAttribute("aria-pressed", String(this.textContent === ed.type)); });
+  });
+  /* A place of the lists within 50 m: the same one, perhaps */
+  function showPos() {
+    $("#x-pos").text(ed.lat.toFixed(5) + " N · " + ed.lon.toFixed(5) + " E");
+    $("#x-loc").text(locator(ed.lat, ed.lon));
+    let best = null;
+    Object.values(shown).forEach(function(r) {
+      if (r[1] === ed.ref) return;
+      const k = km([ed.lat, ed.lon], [r[3], r[4]]);
+      if (k < 0.05 && (!best || k < best[0])) best = [k, r];
+    });
+    $("#x-near").prop("hidden", !best).text(best ? Math.round(best[0] * 1000) + " m from " + best[1][2] + " (" + best[1][1] + "): the same place?" : "");
+  }
+  $("#x-here").on("click", function() {
+    if (!me) { status("No position from the phone", true); return; }
+    ed.lat = me.lat; ed.lon = me.lon; showPos();
+  });
+  $("#x-cross").on("click", function() {
+    picking = true;
+    $(".fo-tabs button[data-tab=map]").trigger("click");
+    map.setView([ed.lat, ed.lon], Math.max(map.getZoom(), 17));
+    $("#fo-cross, #fo-useit").prop("hidden", false);
+    status("Move the map under the crosshair, then Use the crosshair here");
+  });
+  $("#fo-useit").on("click", function() {
+    const c = map.getCenter();
+    $("#fo-cross, #fo-useit").prop("hidden", true);
+    if (!picking || !ed) return;
+    picking = false; ed.lat = c.lat; ed.lon = c.lng; status("");
+    $(".fo-tabs button[data-tab=xota]").trigger("click"); showPos();
+    $("#x-ed")[0].scrollIntoView({behavior: "smooth", block: "start"});
+  });
+  /* a long press on the map: a new place there */
+  map.on("contextmenu", function(e) { loadPerso().then(function() { openEd(null, [e.latlng.lat, e.latlng.lng]); }); });
+  $("#s-edit").on("click", function() {
+    const ref = sel && sel[1];
+    loadPerso().then(function() { const x = perso.find(function(y) { return y.ref === ref; }); if (x) openEd(x); });
+  });
+
+  /* The photo made 640 px at most, a JPEG, in the phone: the radio gets some 50 kB */
+  $("#x-photo").on("change", function() {
+    const f = this.files && this.files[0];
+    if (!f) return;
+    const img = new Image(), url = URL.createObjectURL(f);
+    img.onload = function() {
+      const k = Math.min(1, 640 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(function(b) {
+        ed.photo = b;
+        $("#x-phshow").html('<img alt="" src="' + URL.createObjectURL(b) + '">');
+        status("Photo ready: " + Math.round(b.size / 1024) + " kB");
+      }, "image/jpeg", 0.72);
+    };
+    img.onerror = function() { status("This photo cannot be read here", true); };
+    img.src = url;
+  });
+
+  function fail(x) { status(x.responseJSON && x.responseJSON.msg || "The radio did not answer", true); }
+  $("#x-cancel").on("click", function() { ed = null; $("#x-ed").prop("hidden", true); });
+  $("#x-save").on("click", function() {
+    const body = {ref: ed.ref || undefined, name: $("#x-name").val(), type: ed.type, lat: ed.lat, lon: ed.lon, note: $("#x-note").val()};
+    $.ajax({url: "/api/fieldops/perso", method: "POST", data: JSON.stringify(body), contentType: "application/json", timeout: X6100_WAIT_MS}).then(function(d) {
+      const done = function() { status("Saved: " + d.spot.name); ed = null; $("#x-ed").prop("hidden", true); loadPerso(); loadBox(); };
+      if (!ed.photo) { done(); return; }
+      $.ajax({url: "/api/fieldops/perso/" + encodeURIComponent(d.spot.ref) + "/photo", method: "POST", data: ed.photo, processData: false,
+              contentType: "image/jpeg", timeout: X6100_WAIT_MS}).then(done, fail);
+    }, fail);
+  });
+  $("#x-del").on("click", function() {
+    const $b = $(this);
+    if (!$b.data("armed")) { $b.data("armed", 1).text("Press again to delete it"); return; }
+    $.ajax({url: "/api/fieldops/perso/" + encodeURIComponent(ed.ref), method: "DELETE", timeout: X6100_WAIT_MS}).then(function() {
+      status("Deleted"); ed = null; $("#x-ed").prop("hidden", true); loadPerso(); loadBox();
+    }, fail);
+  });
+
+  /* ---- exchange: our places as a file for another radio (.xota, with the photos and the deletions), or GPX for a GPS */
+  $("#x-exp").on("click", function() { x6100Get("/api/fieldops/perso/export?fmt=xota"); });
+  $("#x-gpx").on("click", function() { x6100Get("/api/fieldops/perso/export?fmt=gpx"); });
+  let impFile = null;
+  const WHAT = {new: "New, added", same: "The same, left", theirs: "Changed there, taken", mine: "Changed here, kept", conflict: "Changed on both sides"};
+  $("#x-imp").on("change", function() {
+    const f = this.files && this.files[0];
+    if (!f) return;
+    f.text().then(function(t) {
+      try { impFile = JSON.parse(t); } catch (e) { status("Not a .xota file", true); return; }
+      $.ajax({url: "/api/fieldops/perso/import", method: "POST", data: JSON.stringify({file: impFile}), contentType: "application/json", timeout: X6100_WAIT_MS})
+        .then(showPlan, fail);
+    });
+  });
+  function showPlan(d) {
+    const $p = $("#x-plan").empty(), n = {};
+    d.plan.forEach(function(x) { n[x.action] = (n[x.action] || 0) + 1; });
+    $p.append($("<div></div>").text("From " + (d.from || "?") + (d.made ? ", " + d.made.slice(0, 10) : "")));
+    Object.keys(WHAT).forEach(function(a) { if (n[a]) $p.append($('<div class="fo-row"></div>').append($("<span></span>").text(WHAT[a]), $("<b></b>").text(n[a]))); });
+    d.plan.forEach(function(x) {
+      if (x.action !== "conflict") return;
+      const t = x.theirs, m = x.mine;
+      $('<div class="c"></div>').append(
+        $("<span></span>").text((m.name || t.name) + ": " + (t.changed_by || "?") + " " + (t.deleted ? "deleted it" : "changed it") + " on " + (t.changed || "").slice(0, 10) +
+                                ", you on " + (m.changed || "").slice(0, 10)),
+        $('<select></select>').attr("data-ref", t.ref).append('<option value="mine">Keep mine</option><option value="theirs">Take theirs</option>' + (t.deleted ? "" : '<option value="both">Keep both</option>'))
+      ).appendTo($p);
+    });
+    const todo = (n.new || 0) + (n.theirs || 0) + (n.conflict || 0);
+    if (!todo) { $p.append('<div class="fo-note">Nothing to change here</div>'); return; }
+    $('<div class="fo-btns"><button type="button" id="x-impno">Cancel</button><button type="button" class="go" id="x-impgo">Import</button></div>').appendTo($p);
+  }
+  $("#x-plan").on("click", "#x-impno", function() { impFile = null; $("#x-plan").empty(); $("#x-imp").val(""); });
+  $("#x-plan").on("click", "#x-impgo", function() {
+    const choices = {};
+    $("#x-plan select").each(function() { choices[this.getAttribute("data-ref")] = this.value; });
+    $.ajax({url: "/api/fieldops/perso/import", method: "POST", data: JSON.stringify({file: impFile, apply: true, choices: choices}),
+            contentType: "application/json", timeout: X6100_WAIT_MS}).then(function(d) {
+      status(d.written + " places written"); impFile = null; $("#x-plan").empty(); $("#x-imp").val(""); loadPerso(); loadBox();
+    }, fail);
   });
 
   /* ---- the radio: the phone's position goes to it by itself while the app is open ("pos LAT LON ACC", as the Panel's GPS

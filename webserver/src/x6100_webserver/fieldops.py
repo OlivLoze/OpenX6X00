@@ -151,6 +151,7 @@ def _in_box(s, w, n, e):
                 if r and s <= r[3] <= n and w <= r[4] <= e:
                     out.append(r)
     out.extend(r for r in _xota_rows() if s <= r[3] <= n and w <= r[4] <= e)
+    out.extend(r for r in _perso_rows() if s <= r[3] <= n and w <= r[4] <= e)
     return out
 
 
@@ -245,3 +246,330 @@ def fieldops_tile(z, x, y):
     if isinstance(r, bottle.HTTPResponse) and r.status_code == 200:
         r.set_header("Cache-Control", "max-age=604800")
     return r
+
+
+# ---- Our own places (the XOTA tab): FIELD_DIR/xota_perso.json, the reference, its copy xota_perso.tsv for the GUI (the
+# same lines as xota.tsv: "X\tXOTA-P...\tType: name\tlat\tlon\t\t"), the photos in xota_photos/<ref>.jpg. A place keeps
+# who made it and when, when it changed and by whom, and "base": the "changed" of the version last taken from another
+# radio (an import). An import takes a place by itself when only one side changed it since; when both did it asks.
+# A deletion stays as {"ref", "deleted"}, so that the next exchange deletes it on the other radio too.
+
+from . import apps   # noqa: E402  (read_callsign)
+import base64        # noqa: E402
+import hashlib       # noqa: E402
+import json          # noqa: E402
+import re            # noqa: E402
+import time          # noqa: E402
+
+TYPES = ("Bunker", "Ruine", "Vestige", "Memoire", "Abandonne", "Point haut", "Autre")   # xota.tsv's words, and two more
+NAME_MAX, NOTE_MAX = 60, 500
+PHOTO_MAX = 400 * 1024      # the phone sends ~50 kB (640 px); a bigger one is refused
+IMPORT_MAX = 64 * 1024 * 1024
+REF_RE = re.compile(r"XOTA-P[0-9A-Z]{4,10}")
+_plock = threading.Lock()
+
+
+def _now():
+    """UTC to the millisecond: two changes in one second still tell which came first"""
+    t = time.time()
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".%03dZ" % (int(t * 1000) % 1000)
+
+
+def _call():
+    return (apps.read_callsign() or "").upper() or "?"
+
+
+def _load():
+    try:
+        with open(_path("xota_perso.json")) as f:
+            d = json.load(f)
+        spots = d.get("spots", {})
+        return spots if isinstance(spots, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _atomic(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _save(spots):
+    """The JSON, then the GUI's copy: each written whole and renamed, never half a file for the radio to read"""
+    os.makedirs(settings.FIELD_DIR, exist_ok=True)
+    _atomic(_path("xota_perso.json"), json.dumps({"format": "xota-perso", "v": 1, "spots": spots},
+                                                 ensure_ascii=False, indent=0).encode())
+    lines = []
+    for s in sorted(spots.values(), key=lambda s: s["ref"]):
+        if s.get("deleted"):
+            continue
+        name = re.sub(r"[\t\r\n]", " ", s["name"])
+        lines.append(f"X\t{s['ref']}\t{s['type']}: {name}\t{s['lat']:.5f}\t{s['lon']:.5f}\t\t\n")
+    _atomic(_path("xota_perso.tsv"), "".join(lines).encode())
+
+
+def _new_ref(spots):
+    while True:
+        h = int(hashlib.sha1(f"{_call()} {time.time_ns()}".encode()).hexdigest(), 16)
+        s = ""
+        for _ in range(7):
+            h, r = divmod(h, 36)
+            s += "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[r]
+        ref = "XOTA-P" + s
+        if ref not in spots:
+            return ref
+
+
+def _clean(d):
+    """A place as a page or a file gives it -> its fields checked, ValueError naming the wrong one"""
+    name = str(d.get("name", "")).strip()[:NAME_MAX]
+    if not name:
+        raise ValueError("A name")
+    typ = str(d.get("type", ""))
+    if typ not in TYPES:
+        raise ValueError("The type: " + ", ".join(TYPES))
+    try:
+        lat, lon = float(d["lat"]), float(d["lon"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("The position")
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise ValueError("The position")
+    return {"name": name, "type": typ, "lat": round(lat, 6), "lon": round(lon, 6),
+            "note": str(d.get("note", "")).strip()[:NOTE_MAX]}
+
+
+def _photo_path(ref):
+    return _path("xota_photos", ref + ".jpg")
+
+
+def _public(s):
+    out = {k: s[k] for k in s if k != "photo_data"}
+    out["photo"] = os.path.exists(_photo_path(s["ref"])) if not s.get("deleted") else False
+    return out
+
+
+def _perso_rows():
+    """Our places for the map and Near, as list lines; the 8th field 1: ours (the page may edit it)"""
+    return [("X", s["ref"], f"{s['type']}: {s['name']}", s["lat"], s["lon"], "")
+            for s in _load().values() if not s.get("deleted")]
+
+
+@app.get('/api/fieldops/perso')
+def perso_list():
+    return {"call": _call(), "types": TYPES,
+            "spots": [_public(s) for s in _load().values() if not s.get("deleted")]}
+
+
+@app.post('/api/fieldops/perso')
+def perso_put():
+    """A place made or changed: JSON {ref (none: a new one), name, type, lat, lon, note}"""
+    try:
+        d = json.loads(bottle.request.body.read(65536) or b"{}")
+        f = _clean(d)
+    except ValueError as e:
+        return api_error(400, str(e))
+    with _plock:
+        spots = _load()
+        ref, now, me = d.get("ref"), _now(), _call()
+        if ref:
+            s = spots.get(ref)
+            if not s or s.get("deleted"):
+                return api_error(404, "No such place")
+            s.update(f, changed=now, changed_by=me)
+        else:
+            ref = _new_ref(spots)
+            s = spots[ref] = dict(f, ref=ref, by=me, made=now, changed=now, changed_by=me, base="")
+        _save(spots)
+    return {"status": "ok", "spot": _public(s)}
+
+
+@app.delete('/api/fieldops/perso/<ref>')
+def perso_delete(ref):
+    with _plock:
+        spots = _load()
+        if ref not in spots or spots[ref].get("deleted"):
+            return api_error(404, "No such place")
+        spots[ref] = {"ref": ref, "deleted": _now(), "changed": _now(), "changed_by": _call(), "base": spots[ref].get("base", "")}
+        _save(spots)
+        try:
+            os.remove(_photo_path(ref))
+        except OSError:
+            pass
+    return {"status": "ok"}
+
+
+@app.post('/api/fieldops/perso/<ref>/photo')
+def perso_photo(ref):
+    """The place's photo: the JPEG as the body (the page makes it 640 px)"""
+    if bottle.request.content_length > PHOTO_MAX:
+        return api_error(413, "The photo is too big")
+    data = bottle.request.body.read(PHOTO_MAX + 1)
+    if len(data) > PHOTO_MAX or not data.startswith(b"\xff\xd8"):
+        return api_error(400, "A JPEG photo, up to 400 kB")
+    with _plock:
+        spots = _load()
+        if ref not in spots or spots[ref].get("deleted"):
+            return api_error(404, "No such place")
+        os.makedirs(_path("xota_photos"), exist_ok=True)
+        _atomic(_photo_path(ref), data)
+        spots[ref].update(changed=_now(), changed_by=_call())
+        _save(spots)
+    return {"status": "ok"}
+
+
+@app.get('/fieldops/photo/<ref>.jpg')
+def perso_photo_get(ref):
+    if not REF_RE.fullmatch(ref):
+        return bottle.HTTPError(404)
+    r = bottle.static_file(ref + ".jpg", root=_path("xota_photos"), mimetype="image/jpeg")
+    if isinstance(r, bottle.HTTPResponse):
+        r.set_header("Cache-Control", "no-cache")
+    return r
+
+
+def _export_spots(refs):
+    spots = _load()
+    keep = [s for s in spots.values() if not refs or s["ref"] in refs]
+    out = []
+    for s in keep:
+        e = dict(s)
+        if not s.get("deleted"):
+            try:
+                with open(_photo_path(s["ref"]), "rb") as f:
+                    e["photo"] = "data:image/jpeg;base64," + base64.b64encode(f.read()).decode()
+            except OSError:
+                e.pop("photo", None)
+        out.append(e)
+    return out
+
+
+def _gpx(spots):
+    from xml.sax.saxutils import escape
+    w = ['<?xml version="1.0" encoding="UTF-8"?>',
+         '<gpx version="1.1" creator="OpenX6X00 Field Operations" xmlns="http://www.topografix.com/GPX/1/1">']
+    for s in spots:
+        if s.get("deleted"):
+            continue
+        desc = s["ref"] + (" - " + s["note"] if s.get("note") else "")
+        w.append(f'<wpt lat="{s["lat"]:.6f}" lon="{s["lon"]:.6f}"><name>{escape(s["name"])}</name>'
+                 f'<desc>{escape(desc)}</desc><type>{escape(s["type"])}</type><sym>Flag, Red</sym></wpt>')
+    w.append("</gpx>\n")
+    return "\n".join(w)
+
+
+@app.get('/api/fieldops/perso/export')
+def perso_export():
+    """?fmt=xota|gpx[&refs=A,B]: our places as a file, the .xota with their photos and deletions"""
+    refs = set(filter(None, bottle.request.query.get("refs", "").split(",")))
+    fmt = bottle.request.query.get("fmt", "xota")
+    spots = _export_spots(refs)
+    day, call = time.strftime("%Y-%m-%d"), re.sub(r"[^A-Z0-9]", "", _call()) or "radio"
+    if fmt == "gpx":
+        body, name, mime = _gpx(spots), f"xota_{call}_{day}.gpx", "application/gpx+xml"
+    else:
+        body = json.dumps({"format": "xota-perso", "v": 1, "from": _call(), "made": _now(), "spots": spots},
+                          ensure_ascii=False)
+        name, mime = f"xota_{call}_{day}.xota", "application/json"
+    bottle.response.content_type = mime
+    bottle.response.set_header("Content-Disposition", f'attachment; filename="{name}"')
+    return body
+
+
+def _same(a, b):
+    keys = ("name", "type", "lat", "lon", "note", "deleted")
+    return all(a.get(k) == b.get(k) for k in keys)
+
+
+def _plan(spots, incoming):
+    """What an import does: [(action, theirs, mine)], action new | same | theirs | mine | conflict"""
+    plan = []
+    for t in incoming:
+        ref = t.get("ref", "")
+        m = spots.get(ref)
+        if m is None:
+            plan.append(("same" if t.get("deleted") else "new", t, None))
+        elif _same(m, t) and bool(t.get("photo")) == os.path.exists(_photo_path(ref)):
+            plan.append(("same", t, m))
+        elif t.get("base") and t.get("base") == m.get("changed"):    # theirs was made from ours as it is: theirs
+            plan.append(("theirs", t, m))
+        elif m.get("base") and m.get("base") == t.get("changed"):    # ours was made from theirs as it is: ours
+            plan.append(("mine", t, m))
+        else:
+            mine_dirty = m.get("changed", "") != m.get("base", "")
+            if not mine_dirty:
+                plan.append(("theirs" if t.get("changed", "") > m.get("changed", "") else "mine", t, m))
+            elif t.get("changed", "") <= m.get("base", ""):
+                plan.append(("mine", t, m))
+            else:
+                plan.append(("conflict", t, m))
+    return plan
+
+
+def _brief(s):
+    if not s:
+        return None
+    return {k: s.get(k) for k in ("ref", "name", "type", "lat", "lon", "note", "changed", "changed_by", "deleted")}
+
+
+@app.post('/api/fieldops/perso/import')
+def perso_import():
+    """The body: {"file": a .xota's JSON, "apply": false|true, "choices": {ref: "mine"|"theirs"|"both"}}. Without
+    apply, the plan only (nothing written); with it, the places written, conflicts as chosen (mine when not)"""
+    if bottle.request.content_length > IMPORT_MAX:
+        return api_error(413, "The file is too big")
+    try:
+        req = json.loads(bottle.request.body.read(IMPORT_MAX + 1))
+        f = req.get("file") or {}
+        if f.get("format") != "xota-perso" or not isinstance(f.get("spots"), list):
+            raise ValueError
+        incoming = []
+        for t in f["spots"]:
+            if not REF_RE.fullmatch(str(t.get("ref", ""))):
+                raise ValueError
+            if not t.get("deleted"):
+                t = dict(t, **_clean(t))
+            incoming.append(t)
+    except (ValueError, TypeError, AttributeError):
+        return api_error(400, "Not a .xota file of this app")
+    with _plock:
+        spots = _load()
+        plan = _plan(spots, incoming)
+        if not req.get("apply"):
+            return {"status": "ok", "from": f.get("from", ""), "made": f.get("made", ""),
+                    "plan": [{"action": a, "theirs": _brief(t), "mine": _brief(m)} for a, t, m in plan]}
+        choices = req.get("choices") or {}
+        n = 0
+        for a, t, m in plan:
+            ref = t["ref"]
+            if a == "conflict":
+                c = choices.get(ref, "mine")
+                if c == "both" and not t.get("deleted"):
+                    t = dict(t, ref=_new_ref(spots), name=(t["name"] + " (" + (t.get("changed_by") or "?") + ")")[:NAME_MAX])
+                    ref = t["ref"]
+                elif c != "theirs":
+                    continue
+            elif a not in ("new", "theirs"):
+                continue
+            photo = t.pop("photo", None)
+            t["base"] = t.get("changed", "")
+            spots[ref] = t
+            if t.get("deleted"):
+                try:
+                    os.remove(_photo_path(ref))
+                except OSError:
+                    pass
+            elif photo and str(photo).startswith("data:image/jpeg;base64,"):
+                try:
+                    data = base64.b64decode(photo.split(",", 1)[1])
+                    if len(data) <= PHOTO_MAX and data.startswith(b"\xff\xd8"):
+                        os.makedirs(_path("xota_photos"), exist_ok=True)
+                        _atomic(_photo_path(ref), data)
+                except ValueError:
+                    pass
+            n += 1
+        _save(spots)
+    return {"status": "ok", "written": n}
