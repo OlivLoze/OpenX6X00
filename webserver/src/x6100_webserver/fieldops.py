@@ -573,3 +573,229 @@ def perso_import():
             n += 1
         _save(spots)
     return {"status": "ok", "written": n}
+
+
+# ---- The radio pack (.zip): all of XOTA from one radio for another with the same firmware. manifest.json says the
+# firmware, the date, the callsign, and each file's size and SHA-256; an import checks them all before it writes, saves
+# what was there first (FIELD_DIR/.xota_before_import.zip, one step back), takes the generated list only when newer,
+# merges our places as a .xota does, and adds the photos and the XOTA activation logs it lacks. The map tiles go in only
+# when asked: hundreds of MB, stored as they are (JPEG does not shrink).
+
+import zipfile   # noqa: E402
+
+PACK_TMP = ".xota_pack.zip"
+BEFORE = ".xota_before_import.zip"
+PACK_MAX = 4 * 1024 * 1024 * 1024
+
+
+def _version():
+    try:
+        with open(settings.APP_VERSION) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def _sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def _pack_files(parts):
+    """[(name in the zip, path on the card)] of the parts asked: list, perso, photos, logs, tiles"""
+    out = []
+    if "list" in parts and os.path.isfile(_path("xota.tsv")):
+        out.append(("xota.tsv", _path("xota.tsv")))
+    if "perso" in parts and os.path.isfile(_path("xota_perso.json")):
+        out.append(("xota_perso.json", _path("xota_perso.json")))
+    if "photos" in parts and os.path.isdir(_path("xota_photos")):
+        out += [("xota_photos/" + n, _path("xota_photos", n)) for n in sorted(os.listdir(_path("xota_photos")))
+                if REF_RE.fullmatch(n[:-4]) and n.endswith(".jpg")]
+    if "logs" in parts and os.path.isdir(_path("logs")):
+        out += [("logs/" + n, _path("logs", n)) for n in sorted(os.listdir(_path("logs"))) if "_XOTA-" in n and n.endswith(".adi")]
+    if "tiles" in parts and os.path.isdir(_path("tiles")):
+        for z in TILE_LEVELS:
+            for root, _, names in os.walk(_path("tiles", str(z))):
+                rel = os.path.relpath(root, settings.FIELD_DIR).replace(os.sep, "/")
+                out += [(rel + "/" + n, os.path.join(root, n)) for n in names if n.endswith(".jpg")]
+    return out
+
+
+@app.get('/api/fieldops/pack/sizes')
+def pack_sizes():
+    """What each part weighs: {part: [files, bytes]} (the tiles counted on demand: ?tiles=1)"""
+    parts = ["list", "perso", "photos", "logs"] + (["tiles"] if bottle.request.query.get("tiles") else [])
+    out = {}
+    for p in parts:
+        fs = _pack_files({p})
+        out[p] = [len(fs), sum(os.path.getsize(x[1]) for x in fs)]
+    out["perso_places"] = len([s for s in _load().values() if not s.get("deleted")])
+    out["list_places"] = len(_xota_rows())
+    return out
+
+
+@app.get('/api/fieldops/pack')
+def pack_export():
+    """?parts=list,perso,photos,logs[,tiles]: the zip, made on the card then sent"""
+    parts = set(bottle.request.query.get("parts", "list,perso,photos,logs").split(","))
+    files = _pack_files(parts)
+    manifest = {"format": "xota-pack", "v": 1, "firmware": _version(), "from": _call(), "made": _now(),
+                "list_date": _stamp(_path("xota.tsv"))[0] if "list" in parts and _stamp(_path("xota.tsv")) else None,
+                "files": {}}
+    tmp = _path(PACK_TMP)
+    with zipfile.ZipFile(tmp, "w") as z:
+        for name, path in files:
+            manifest["files"][name] = {"size": os.path.getsize(path), "sha256": _sha(path)}
+            z.write(path, name, compress_type=zipfile.ZIP_STORED if name.endswith(".jpg") else zipfile.ZIP_DEFLATED)
+        z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
+    call = re.sub(r"[^A-Z0-9]", "", _call()) or "radio"
+    r = bottle.static_file(PACK_TMP, root=settings.FIELD_DIR, download=f"xota_pack_{call}_{time.strftime('%Y-%m-%d')}.zip",
+                           mimetype="application/zip")
+    try:
+        os.remove(tmp)   # open already: sent all the same, and no copy of the tiles left on the card
+    except OSError:
+        pass
+    return r
+
+
+def _read_pack(path):
+    """The zip checked: (zipfile, manifest), ValueError saying what is wrong"""
+    try:
+        z = zipfile.ZipFile(path)
+        m = json.loads(z.read("manifest.json"))
+    except (zipfile.BadZipFile, KeyError, ValueError, OSError):
+        raise ValueError("Not a pack of this app (no manifest)")
+    if m.get("format") != "xota-pack":
+        raise ValueError("Not a pack of this app")
+    names = set(z.namelist()) - {"manifest.json"}
+    if names != set(m.get("files", {})):
+        raise ValueError("The pack is incomplete or has more than it says")
+    for n, info in m["files"].items():
+        if n.startswith("/") or ".." in n.split("/"):
+            raise ValueError("A file out of place in the pack: " + n)
+        h = hashlib.sha256()
+        with z.open(n) as f:
+            for b in iter(lambda: f.read(1 << 20), b""):
+                h.update(b)
+        if h.hexdigest() != info.get("sha256"):
+            raise ValueError("Damaged in the pack: " + n)
+    return z, m
+
+
+def _pack_plan(z, m):
+    files = m["files"]
+    plan = {"from": m.get("from", ""), "made": m.get("made", ""), "firmware": m.get("firmware", ""),
+            "same_firmware": m.get("firmware", "") == _version()}
+    if "xota.tsv" in files:
+        mine = _stamp(_path("xota.tsv"))
+        plan["list"] = "replace" if not mine or (m.get("list_date") or 0) > mine[0] else "keep"
+    if "xota_perso.json" in files:
+        theirs = json.loads(z.read("xota_perso.json")).get("spots", {})
+        incoming = [dict(s, photo=("xota_photos/" + r + ".jpg") in files) for r, s in theirs.items()]
+        plan["perso"] = [{"action": a, "theirs": _brief(t), "mine": _brief(mm)} for a, t, mm in _plan(_load(), incoming)]
+    plan["photos"] = len([n for n in files if n.startswith("xota_photos/")])
+    plan["logs"] = len([n for n in files if n.startswith("logs/") and not os.path.exists(_path(*n.split("/")))])
+    plan["tiles"] = len([n for n in files if n.startswith("tiles/")])
+    return plan
+
+
+@app.post('/api/fieldops/pack/import')
+def pack_import():
+    """A pack sent (multipart "file"): checked, its plan; ?apply=1 with "choices" (JSON, as a .xota's) writes it"""
+    if bottle.request.content_length > PACK_MAX:
+        return api_error(413, "The pack is too big")
+    up = bottle.request.files.get("file")
+    tmp = _path(".xota_pack_in.zip")
+    if up is not None:
+        up.save(tmp, overwrite=True)
+    elif not os.path.exists(tmp):
+        return api_error(400, "No pack sent")
+    try:
+        z, m = _read_pack(tmp)
+    except ValueError as e:
+        return api_error(400, str(e))
+    with z:
+        if not bottle.request.query.get("apply"):
+            return dict(status="ok", **_pack_plan(z, m))
+        if m.get("firmware", "") != _version() and not bottle.request.query.get("anyway"):
+            return api_error(409, f"The pack comes from firmware {m.get('firmware') or '?'}, this radio has {_version() or '?'}")
+        try:
+            choices = json.loads(bottle.request.forms.get("choices") or "{}")
+        except ValueError:
+            choices = {}
+        plan = _pack_plan(z, m)
+        with _plock:
+            # one step back: what is here now
+            with zipfile.ZipFile(_path(BEFORE), "w") as b:
+                for name, path in _pack_files({"list", "photos"}):
+                    b.write(path, name)
+                b.writestr("xota_perso.json", json.dumps({"format": "xota-perso", "v": 1, "spots": _load()}))
+            files = m["files"]
+            if plan.get("list") == "replace":
+                _atomic(_path("xota.tsv"), z.read("xota.tsv"))
+            spots, n = _load(), 0
+            if "xota_perso.json" in files:
+                theirs = json.loads(z.read("xota_perso.json")).get("spots", {})
+                for a, t, mm in _plan(spots, [dict(s) for s in theirs.values()]):
+                    ref = t["ref"]
+                    if a == "conflict":
+                        c = choices.get(ref, "mine")
+                        if c == "both" and not t.get("deleted"):
+                            new = _new_ref(spots)
+                            t = dict(t, ref=new, name=(t["name"] + " (" + (t.get("changed_by") or "?") + ")")[:NAME_MAX])
+                            pz = "xota_photos/" + ref + ".jpg"
+                            if pz in files:
+                                os.makedirs(_path("xota_photos"), exist_ok=True)
+                                _atomic(_photo_path(new), z.read(pz))
+                            ref = new
+                        elif c != "theirs":
+                            continue
+                    elif a not in ("new", "theirs"):
+                        continue
+                    t["base"] = t.get("changed", "")
+                    spots[ref] = t
+                    pz = "xota_photos/" + t["ref"] + ".jpg"
+                    if t.get("deleted"):
+                        try:
+                            os.remove(_photo_path(ref))
+                        except OSError:
+                            pass
+                    elif pz in files:
+                        os.makedirs(_path("xota_photos"), exist_ok=True)
+                        _atomic(_photo_path(ref), z.read(pz))
+                    n += 1
+                _save(spots)
+            for name in files:
+                if name.startswith("logs/") or name.startswith("tiles/"):
+                    dest = _path(*name.split("/"))
+                    if not os.path.exists(dest):
+                        os.makedirs(os.path.dirname(dest), exist_ok=True)
+                        _atomic(dest, z.read(name))
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    return {"status": "ok", "places": n, "list": plan.get("list", ""), "logs": plan["logs"], "tiles": plan["tiles"]}
+
+
+@app.post('/api/fieldops/pack/undo')
+def pack_undo():
+    """The state before the last pack import, back"""
+    if not os.path.exists(_path(BEFORE)):
+        return api_error(404, "No import to undo")
+    with _plock, zipfile.ZipFile(_path(BEFORE)) as b:
+        names = b.namelist()
+        if "xota.tsv" in names:
+            _atomic(_path("xota.tsv"), b.read("xota.tsv"))
+        if "xota_perso.json" in names:
+            spots = json.loads(b.read("xota_perso.json")).get("spots", {})
+            _save(spots)
+        for n in names:
+            if n.startswith("xota_photos/"):
+                os.makedirs(_path("xota_photos"), exist_ok=True)
+                _atomic(_path(*n.split("/")), b.read(n))
+    os.remove(_path(BEFORE))
+    return {"status": "ok"}

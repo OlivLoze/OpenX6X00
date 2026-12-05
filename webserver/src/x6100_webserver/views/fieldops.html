@@ -120,6 +120,13 @@
       <label class="fo-k">Import a .xota<input type="file" id="x-imp" accept=".xota,application/json"></label>
       <div class="fo-plan" id="x-plan"></div>
     </div>
+    <div class="fo-ex">
+      <b>Radio pack (.zip): all of XOTA for another radio with the same firmware</b>
+      <div id="k-parts" class="fo-plan"></div>
+      <div class="fo-bar"><button type="button" id="k-exp">Download the pack</button></div>
+      <label class="fo-k">Import a pack<input type="file" id="k-imp" accept=".zip,application/zip"></label>
+      <div class="fo-plan" id="k-plan"></div>
+    </div>
   </div>
   <div class="fo-pane" id="p-maps" hidden>
     <p class="fo-note">Downloading the map tiles around you or elsewhere (the MAPS tile of the radio): a later step. Map levels on the card now: <b id="fo-levels">...</b></p>
@@ -199,7 +206,7 @@
     $progs.prop("hidden", t === "xota" || t === "maps");
     if (t === "map") map.invalidateSize();
     if (t === "near") loadNear();
-    if (t === "xota") loadPerso();
+    if (t === "xota") { loadPerso(); packParts(); }
   });
 
   /* ---- the map: the radio's own tiles, levels 13, 15 and 17 only (tuiles_carte.py and MAPS write these). Each level
@@ -516,6 +523,73 @@
             contentType: "application/json", timeout: X6100_WAIT_MS}).then(function(d) {
       status(d.written + " places written"); impFile = null; $("#x-plan").empty(); $("#x-imp").val(""); loadPerso(); loadBox();
     }, fail);
+  });
+
+
+  /* ---- the radio pack: the list, our places, their photos, the XOTA activation logs, the map tiles if asked */
+  const PARTS = [["list", "The generated XOTA list"], ["perso", "Our places"], ["photos", "Their photos"], ["logs", "XOTA activation logs"], ["tiles", "The map tiles"]];
+  function mb(b) { return !b ? "0 kB" : b >= 1048576 ? (b / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(b / 1024)) + " kB"; }
+  function packParts() {
+    $.get("/api/fieldops/pack/sizes").then(function(d) {
+      const $k = $("#k-parts").empty();
+      PARTS.forEach(function(p) {
+        const v = d[p[0]], extra = p[0] === "list" ? d.list_places + " places, " : p[0] === "perso" ? d.perso_places + " places, " : "";
+        $('<label class="fo-row" style="cursor:pointer"></label>').append(
+          $("<span></span>").append($('<input type="checkbox">').attr("data-part", p[0]).prop("checked", p[0] !== "tiles"), " " + p[1]),
+          $('<small class="fo-k"></small>').text(v ? extra + v[0] + " files, " + mb(v[1]) : "hundreds of MB")).appendTo($k);
+      });
+    });
+  }
+  $("#k-exp").on("click", function() {
+    const parts = $("#k-parts input:checked").map(function() { return this.getAttribute("data-part"); }).get();
+    if (!parts.length) { status("Nothing chosen", true); return; }
+    status("The radio makes the pack..." + (parts.indexOf("tiles") >= 0 ? " (the tiles take minutes)" : ""));
+    x6100Get("/api/fieldops/pack?parts=" + parts.join(","));
+  });
+  let packPlan = null;
+  $("#k-imp").on("change", function() {
+    const f = this.files && this.files[0];
+    if (!f) return;
+    const fd = new FormData(); fd.append("file", f);
+    status("Sending the pack to the radio and checking it...");
+    $.ajax({url: "/api/fieldops/pack/import", method: "POST", data: fd, processData: false, contentType: false, timeout: 600000})
+      .then(showPack, fail);
+  });
+  function showPack(d) {
+    packPlan = d; status("");
+    const $p = $("#k-plan").empty(), n = {};
+    $p.append($("<div></div>").text("From " + (d.from || "?") + ", " + (d.made || "").slice(0, 10) + ", firmware " + (d.firmware || "?")));
+    if (!d.same_firmware) $p.append($('<div class="fo-warn"></div>').text("Another firmware than this radio's: imported only if you insist"));
+    if (d.list) $p.append($('<div class="fo-row"></div>').append("<span>The generated list</span>", $("<b></b>").text(d.list === "replace" ? "replaced (newer)" : "kept (ours is newer)")));
+    (d.perso || []).forEach(function(x) { n[x.action] = (n[x.action] || 0) + 1; });
+    Object.keys(WHAT).forEach(function(a) { if (n[a]) $p.append($('<div class="fo-row"></div>').append($("<span></span>").text("Places: " + WHAT[a].toLowerCase()), $("<b></b>").text(n[a]))); });
+    (d.perso || []).forEach(function(x) {
+      if (x.action !== "conflict") return;
+      $('<div class="c"></div>').append($("<span></span>").text((x.mine.name || x.theirs.name) + ": changed on both radios"),
+        $("<select></select>").attr("data-ref", x.theirs.ref).append('<option value="mine">Keep mine</option><option value="theirs">Take theirs</option><option value="both">Keep both</option>')).appendTo($p);
+    });
+    [["photos", "Photos"], ["logs", "Activation logs added"], ["tiles", "Map tiles added"]].forEach(function(k) {
+      if (d[k[0]]) $p.append($('<div class="fo-row"></div>').append($("<span></span>").text(k[1]), $("<b></b>").text(d[k[0]])));
+    });
+    $p.append('<div class="fo-note" style="font-size:13px">What is here now is saved first: Undo brings it back.</div>');
+    $('<div class="fo-btns"><button type="button" id="k-no">Cancel</button><button type="button" class="go" id="k-go">Import</button></div>').appendTo($p);
+  }
+  $("#k-plan").on("click", "#k-no", function() { $("#k-plan").empty(); $("#k-imp").val(""); });
+  $("#k-plan").on("click", "#k-go", function() {
+    const choices = {};
+    $("#k-plan select").each(function() { choices[this.getAttribute("data-ref")] = this.value; });
+    const fd = new FormData(); fd.append("choices", JSON.stringify(choices));
+    $.ajax({url: "/api/fieldops/pack/import?apply=1" + (packPlan && !packPlan.same_firmware ? "&anyway=1" : ""), method: "POST", data: fd,
+            processData: false, contentType: false, timeout: 600000}).then(function(d) {
+      $("#k-imp").val("");
+      $("#k-plan").empty().append($("<div></div>").text("Imported: " + d.places + " places" + (d.list === "replace" ? ", the list" : "") +
+                                                        (d.logs ? ", " + d.logs + " logs" : "") + (d.tiles ? ", " + d.tiles + " tiles" : "")),
+                                  '<div class="fo-btns"><button type="button" class="wide" id="k-undo">Undo this import</button></div>');
+      loadPerso(); loadBox(); packParts();
+    }, fail);
+  });
+  $("#k-plan").on("click", "#k-undo", function() {
+    $.post("/api/fieldops/pack/undo").then(function() { $("#k-plan").empty(); status("Back as before the import"); loadPerso(); loadBox(); packParts(); }, fail);
   });
 
   /* ---- the radio: the phone's position goes to it by itself while the app is open ("pos LAT LON ACC", as the Panel's GPS
