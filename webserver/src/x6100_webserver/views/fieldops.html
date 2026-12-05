@@ -1,0 +1,367 @@
+% rebase('base.html', title='Field Operations')
+<link rel="stylesheet" href="/static/leaflet/leaflet.css?v=1.9.4">
+<style>
+  /* The Field Operations app, from OlivLoze's fork: the phone finds Field Ops' places around it and goes there */
+  .fo{--fo-me:#5cb8ff;display:grid;gap:10px}
+  .fo-top{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+  .fo-top h2{margin:0;margin-right:auto}
+  .fo-gps{font:12px var(--f-num,ui-monospace,monospace);padding:3px 8px;border-radius:4px;border:1px solid var(--line);color:var(--dim)}
+  .fo-gps.ok{background:var(--ok);border-color:var(--ok);color:#06070a}
+  .fo-gps.bad{border-color:var(--err);color:var(--err)}
+  .fo-tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
+  .fo-tabs button{background:none;border:0;padding:9px 0;color:var(--dim);font:12px var(--f-num,ui-monospace,monospace);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+  .fo-tabs button[aria-selected=true]{color:var(--text);box-shadow:inset 0 -2px 0 var(--cc)}
+  .fo-chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
+  .fo-chips button{flex:none;font-size:12px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer}
+  .fo-chips button[aria-pressed=true]{border-color:var(--pc,var(--cc));color:var(--pc,var(--cc))}
+  #fo-map{height:min(62vh,560px);border-radius:8px;border:1px solid var(--line);background:#14181e}
+  .leaflet-container{font:inherit}
+  .fo-ref{width:18px;height:18px;border-radius:50%;background:var(--pc);border:2px solid #06070a;box-sizing:border-box;font:700 9px/14px ui-monospace,monospace;color:#06070a;text-align:center}
+  .fo-ref.done{opacity:.5}
+  .fo-ref.sel{width:26px;height:26px;line-height:22px;font-size:12px;box-shadow:0 0 0 3px #fff}
+  .fo-grp{min-width:22px;height:22px;padding:0 4px;border-radius:99px;background:rgba(201,209,217,.92);border:2px solid #06070a;box-sizing:border-box;font:700 10px/18px ui-monospace,monospace;color:#06070a;text-align:center}
+  .fo-me{width:16px;height:16px;border-radius:50%;background:var(--fo-me);border:2px solid #fff;box-sizing:border-box}
+  .fo-cone{width:0;height:0;border-left:16px solid transparent;border-right:16px solid transparent;border-bottom:44px solid rgba(92,184,255,.35);transform-origin:50% 100%}
+  .fo-sheet{border:1px solid var(--line);border-radius:8px;background:var(--panel);padding:12px 14px;display:grid;gap:8px}
+  .fo-sheet[hidden]{display:none}
+  .fo-row{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .fo-k{font:11px var(--f-num,ui-monospace,monospace);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+  .fo-num{font:600 18px var(--f-num,ui-monospace,monospace)}
+  .fo-badge{display:inline-block;font:700 11px ui-monospace,monospace;padding:2px 6px;border-radius:4px;color:#06070a;background:var(--pc)}
+  .fo-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .fo-btns .wide{grid-column:1/-1}
+  .fo-btns a,.fo-btns button{display:flex;justify-content:center;align-items:center;text-align:center;padding:11px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg3,#13161d);color:var(--text);font-weight:600;text-decoration:none;cursor:pointer}
+  .fo-btns .go{background:var(--ok);border-color:var(--ok);color:#06070a}
+  .fo-cmp{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center}
+  .fo-dial{width:60px;height:60px;border-radius:50%;border:2px solid var(--line);display:grid;place-items:center}
+  .fo-dial span,.fo-arw{display:inline-block;font:700 26px ui-monospace,monospace;color:var(--ok);transition:transform .3s}
+  .fo-arw{font-size:18px}
+  .fo-list{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .fo-li{display:grid;grid-template-columns:30px 1fr auto 22px;gap:10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+  .fo-li:last-child{border-bottom:0}
+  .fo-li.done{opacity:.55}
+  .fo-ty{width:30px;height:26px;border-radius:5px;display:grid;place-items:center;font:700 10px ui-monospace,monospace;color:#06070a;background:var(--pc)}
+  .fo-li b{display:block;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fo-li small{font:11px var(--f-num,ui-monospace,monospace);color:var(--dim)}
+  .fo-li .d{text-align:right;font:600 13px var(--f-num,ui-monospace,monospace)}
+  .fo-li .d small{display:block;font-weight:400}
+  .fo-li>span:nth-child(2){min-width:0}
+  .fo-note{color:var(--dim);font-size:14px}
+  .fo-pane[hidden]{display:none}
+  #st.error{color:var(--err)}
+</style>
+
+<div class="fo">
+  <div class="fo-top">
+    <h2><svg class="i"><use href="#i-pin"/></svg>Field Operations</h2>
+    <span class="fo-gps" id="fo-gps">GPS off</span>
+    <button type="button" class="chip" id="fo-cmp-on" title="The phone's compass: arrows toward the places">Compass</button>
+  </div>
+  <div id="ses"></div>
+  <div class="fo-tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="true" data-tab="map">Map</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="near">Near</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="xota">XOTA</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="maps">Maps</button>
+  </div>
+  <div class="fo-chips" id="fo-progs"></div>
+
+  <div class="fo-pane" id="p-map">
+    <div id="fo-map"></div>
+  </div>
+  <div class="fo-pane" id="p-near" hidden>
+    <div class="fo-list" id="fo-near"></div>
+  </div>
+  <div class="fo-pane" id="p-xota" hidden>
+    <p class="fo-note">Our own places, with a photo, and the exchange with another radio (.xota, .zip): the next step of the app. XOTA's places are on the map and in Near already.</p>
+  </div>
+  <div class="fo-pane" id="p-maps" hidden>
+    <p class="fo-note">Downloading the map tiles around you or elsewhere (the MAPS tile of the radio): a later step. Map levels on the card now: <b id="fo-levels">...</b></p>
+  </div>
+
+  <div class="fo-sheet" id="fo-sheet" hidden>
+    <div class="fo-row"><span><span class="fo-badge" id="s-prog"></span> <b id="s-name"></b></span><span class="fo-k" id="s-done"></span></div>
+    <div class="fo-row"><span class="fo-k" id="s-ref"></span><span class="fo-k" id="s-loc"></span></div>
+    <div class="fo-cmp"><div class="fo-dial"><span id="s-arw">↑</span></div>
+      <div><div class="fo-num" id="s-dist">-</div><div class="fo-k" id="s-brg"></div><div class="fo-k" id="s-ll"></div></div></div>
+    <div class="fo-btns">
+      <a class="go wide" id="s-gmaps" target="_blank" rel="noopener">Directions in Google Maps</a>
+      <a id="s-amaps" target="_blank" rel="noopener">Apple Maps</a>
+      <button type="button" id="s-copy">Copy the position</button>
+    </div>
+  </div>
+  <div class="status" id="st"></div>
+  <div id="health"></div>
+</div>
+
+<script src="/static/leaflet/leaflet.js?v=1.9.4"></script>
+<script src="/static/js/radio_link.js?v=2"></script>
+<script src="/static/js/radio_session.js?v=9"></script>
+<script>
+(function() {
+  "use strict";
+  /* The programmes as Field Ops colours them on the radio (prog_color in src/dialog_field.c) */
+  const PROG = {S: ["SOTA", "#e6a33a"], P: ["POTA", "#4cc38a"], B: ["WWBOTA", "#b48cf0"], H: ["HOTA", "#f06fa0"], F: ["WWFF", "#4a90e8"],
+                T: ["TOTA", "#f07a3a"], C: ["WCA", "#c9c3b5"], M: ["MOTA", "#40b8b0"], L: ["LH", "#e85050"], K: ["LLOTA", "#9ec6ea"], X: ["XOTA", "#d07ad8"]};
+  const R = Math.PI / 180;
+  let me = null, heading = null, sel = null, near = [], shown = {};
+  const want = new Set(Object.keys(PROG));     /* the programmes shown */
+  const $st = $("#st");
+  function status(t, err) { $st.toggleClass("error", !!err).text(t || ""); }
+
+  /* ---- geometry */
+  function km(a, b) {
+    const h = Math.sin((b[0] - a[0]) * R / 2) ** 2 + Math.cos(a[0] * R) * Math.cos(b[0] * R) * Math.sin((b[1] - a[1]) * R / 2) ** 2;
+    return 12742 * Math.asin(Math.min(1, Math.sqrt(h)));
+  }
+  function bearing(a, b) {
+    const y = Math.sin((b[1] - a[1]) * R) * Math.cos(b[0] * R),
+          x = Math.cos(a[0] * R) * Math.sin(b[0] * R) - Math.sin(a[0] * R) * Math.cos(b[0] * R) * Math.cos((b[1] - a[1]) * R);
+    return (Math.atan2(y, x) / R + 360) % 360;
+  }
+  function card(b) { return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(b / 45) % 8]; }
+  function dist(k) { return k < 1 ? Math.round(k * 1000) + " m" : (k < 10 ? k.toFixed(1) : Math.round(k)) + " km"; }
+  function locator(lat, lon) {
+    lon += 180; lat += 90;
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    return A[Math.floor(lon / 20)] + A[Math.floor(lat / 10)] + Math.floor(lon % 20 / 2) + Math.floor(lat % 10) +
+           A[Math.floor(lon % 2 * 12)].toLowerCase() + A[Math.floor(lat % 1 * 24)].toLowerCase();
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function(c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
+
+  /* ---- the programme chips */
+  const $progs = $("#fo-progs");
+  $progs.append($('<button type="button" aria-pressed="true" data-p="*">All</button>'));
+  Object.keys(PROG).forEach(function(p) {
+    $progs.append($('<button type="button" aria-pressed="false"></button>').attr("data-p", p).css("--pc", PROG[p][1]).text(PROG[p][0]));
+  });
+  $progs.on("click", "button", function() {
+    const p = this.getAttribute("data-p");
+    want.clear();
+    if (p === "*") Object.keys(PROG).forEach(function(k) { want.add(k); }); else want.add(p);
+    $progs.children().each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-p") === p)); });
+    draw(); loadNear();
+  });
+
+  /* ---- the tabs */
+  $(".fo-tabs").on("click", "button", function() {
+    const t = this.getAttribute("data-tab");
+    $(".fo-tabs button").attr("aria-selected", "false"); this.setAttribute("aria-selected", "true");
+    $(".fo-pane").prop("hidden", true); $("#p-" + t).prop("hidden", false);
+    $progs.prop("hidden", t === "xota" || t === "maps");
+    if (t === "map") map.invalidateSize();
+    if (t === "near") loadNear();
+  });
+
+  /* ---- the map: the radio's own tiles, levels 13, 15 and 17 only (tuiles_carte.py and MAPS write these). Each level
+   * is drawn from its zoom up, scaled, over the coarser ones: where a finer tile is missing the coarser one shows */
+  let start = [48.86, 2.35, 11];   /* the last view of this browser, Paris the first time */
+  try { const v = JSON.parse(localStorage.getItem("x6100fieldops") || "null"); if (v && v.length === 3) start = v; } catch (e) {}
+  const map = L.map("fo-map", {zoomControl: true, attributionControl: true, minZoom: 11, maxZoom: 19}).setView([start[0], start[1]], start[2]);
+  map.attributionControl.setPrefix(false).addAttribution("Photos: IGN, the radio's card");
+  const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+  $.get("/api/fieldops/tiles").then(function(t) {
+    $("#fo-levels").text(t.levels.length ? t.levels.join(", ") : "none");
+    t.levels.forEach(function(z) {
+      L.tileLayer("/fieldops/tiles/{z}/{x}/{y}.jpg", {minZoom: z === t.levels[0] ? 11 : z, maxZoom: 19, minNativeZoom: z, maxNativeZoom: z,
+                                                     errorTileUrl: BLANK, keepBuffer: 1}).addTo(map);
+    });
+  });
+  const refLayer = L.layerGroup().addTo(map);
+  let meDot = null, meCone = null, meAcc = null;
+
+  function icon(r, isSel) {
+    const p = PROG[r[0]] || ["?", "#ccc"];
+    return L.divIcon({className: "", iconSize: isSel ? [26, 26] : [18, 18],
+                      html: '<div class="fo-ref' + (r[6] ? " done" : "") + (isSel ? " sel" : "") + '" style="--pc:' + p[1] + '">' + r[0] + "</div>"});
+  }
+  /* Places that touch on the screen go in one group, its count on it; a press on a group zooms in */
+  function draw() {
+    refLayer.clearLayers();
+    const cell = 26, groups = {};
+    Object.values(shown).forEach(function(r) {
+      if (!want.has(r[0])) return;
+      const pt = map.latLngToContainerPoint([r[3], r[4]]), k = Math.floor(pt.x / cell) + "," + Math.floor(pt.y / cell);
+      (groups[k] = groups[k] || []).push(r);
+    });
+    Object.values(groups).forEach(function(g) {
+      const isSel = sel && g.some(function(r) { return r[1] === sel[1]; });
+      if (g.length === 1 || isSel) {
+        g.forEach(function(r) {
+          const s = sel && r[1] === sel[1];
+          if (g.length > 1 && !s) return;
+          L.marker([r[3], r[4]], {icon: icon(r, s), zIndexOffset: s ? 1000 : 0}).on("click", function() { pick(r); }).addTo(refLayer);
+        });
+        return;
+      }
+      const lat = g.reduce(function(a, r) { return a + r[3]; }, 0) / g.length, lon = g.reduce(function(a, r) { return a + r[4]; }, 0) / g.length;
+      L.marker([lat, lon], {icon: L.divIcon({className: "", iconSize: [24, 22], html: '<div class="fo-grp">' + g.length + "</div>"})})
+        .on("click", function() { map.setView([lat, lon], Math.min(19, map.getZoom() + 2)); }).addTo(refLayer);
+    });
+  }
+  let boxReq = 0;
+  function loadBox() {
+    if (map.getZoom() < 10) { shown = {}; draw(); status("Zoom in to see the places"); return; }
+    const b = map.getBounds(), n = ++boxReq;
+    $.get("/api/fieldops/box", {s: b.getSouth().toFixed(4), w: b.getWest().toFixed(4), n: b.getNorth().toFixed(4), e: b.getEast().toFixed(4)})
+      .then(function(d) {
+        if (n !== boxReq) return;
+        if (d.state === "building") { status("The radio reads its lists (once after a start)..."); setTimeout(loadBox, 3000); return; }
+        shown = {};
+        d.refs.forEach(function(r) { shown[r[1]] = r; });
+        status(d.more ? "Many places here: zoom in for all of them" : "");
+        draw();
+      }, function(x) { if (n === boxReq) status(x.responseJSON && x.responseJSON.msg || "The radio did not answer", true); });
+  }
+  let boxTimer = null;
+  map.on("moveend", function() {
+    clearTimeout(boxTimer); boxTimer = setTimeout(loadBox, 250);
+    const c = map.getCenter();
+    try { localStorage.setItem("x6100fieldops", JSON.stringify([+c.lat.toFixed(5), +c.lng.toFixed(5), map.getZoom()])); } catch (e) {}
+  });
+  map.on("zoomend", draw);
+
+  /* ---- a place chosen: the sheet, directions out of the page */
+  function pick(r) {
+    sel = r; draw(); sheet();
+    $("#fo-sheet")[0].scrollIntoView({behavior: "smooth", block: "nearest"});
+  }
+  function sheet() {
+    const r = sel;
+    if (!r) { $("#fo-sheet").prop("hidden", true); return; }
+    const p = PROG[r[0]] || ["?", "#ccc"], ll = r[3].toFixed(5) + "," + r[4].toFixed(5);
+    $("#s-prog").text(p[0]).css("--pc", p[1]);
+    $("#s-name").text(r[2].replace(/^[A-Za-z]+: /, ""));
+    $("#s-ref").text(r[1] + (r[5] ? " · " + r[5] + " m" : ""));
+    $("#s-loc").text(locator(r[3], r[4]));
+    $("#s-done").text(r[6] ? "activated ✓" : "");
+    $("#s-ll").text(r[3].toFixed(5) + " N · " + r[4].toFixed(5) + " E");
+    $("#s-gmaps").attr("href", "https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=" + ll);
+    $("#s-amaps").attr("href", "https://maps.apple.com/?dirflg=w&daddr=" + ll);
+    $("#fo-sheet").prop("hidden", false);
+    arrows();
+  }
+  $("#s-copy").on("click", function() {
+    if (!sel) return;
+    const t = sel[3].toFixed(5) + ", " + sel[4].toFixed(5);
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function() { status("Copied: " + t); }, function() { status(t); });
+  });
+
+  /* ---- Near: the places nearest the phone (the map's middle without a position) */
+  function loadNear() {
+    if ($("#p-near").prop("hidden")) return;
+    const at = me ? [me.lat, me.lon] : [map.getCenter().lat, map.getCenter().lng];
+    $.get("/api/fieldops/near", {lat: at[0].toFixed(5), lon: at[1].toFixed(5), km: 30, n: 50, prog: want.size === Object.keys(PROG).length ? "" : Array.from(want).join("")})
+      .then(function(d) {
+        if (d.state === "building") { status("The radio reads its lists (once after a start)..."); setTimeout(loadNear, 3000); return; }
+        near = d.refs;
+        const $l = $("#fo-near").empty();
+        if (!near.length) $l.append('<div class="fo-li"><span></span><span class="fo-note">Nothing within 30 km</span></div>');
+        near.forEach(function(r, i) {
+          const p = PROG[r[0]] || ["?", "#ccc"], b = bearing(at, [r[3], r[4]]);
+          $('<div class="fo-li' + (r[6] ? " done" : "") + '"></div>').attr("data-i", i).html(
+            '<span class="fo-ty" style="--pc:' + p[1] + '">' + esc(p[0].slice(0, 2)) + "</span>" +
+            "<span><b>" + esc(r[2].replace(/^[A-Za-z]+: /, "")) + (r[6] ? " ✓" : "") + "</b><small>" + esc(r[1]) + (r[5] ? " · " + esc(r[5]) + " m" : "") + (/^[A-Za-z]+: /.test(r[2]) ? " · " + esc(r[2].split(": ")[0]) : "") + "</small></span>" +
+            '<span class="d">' + dist(r[7]) + "<small>" + card(b) + " " + Math.round(b) + "°</small></span>" +
+            '<span class="fo-arw" data-b="' + b.toFixed(0) + '">↑</span>').appendTo($l);
+        });
+        status(me ? "" : "No position from the phone: the places nearest the map's middle");
+        arrows();
+      });
+  }
+  $("#fo-near").on("click", ".fo-li[data-i]", function() {
+    const r = near[+this.getAttribute("data-i")];
+    shown[r[1]] = r.slice(0, 7);
+    $(".fo-tabs button[data-tab=map]").trigger("click");
+    map.setView([r[3], r[4]], Math.max(map.getZoom(), 15));
+    pick(shown[r[1]]);
+  });
+
+  /* ---- the arrows: toward each place from the phone, turned by the compass when it is on */
+  function arrows() {
+    const h = heading === null ? 0 : heading;
+    $("#fo-near .fo-arw").each(function() { this.style.transform = "rotate(" + ((+this.getAttribute("data-b") - h + 360) % 360) + "deg)"; });
+    if (sel) {
+      if (me) {
+        const k = km([me.lat, me.lon], [sel[3], sel[4]]), b = bearing([me.lat, me.lon], [sel[3], sel[4]]);
+        $("#s-dist").text(dist(k)); $("#s-brg").text("heading " + Math.round(b) + "° " + card(b));
+        $("#s-arw").css("transform", "rotate(" + ((b - h + 360) % 360) + "deg)");
+      } else { $("#s-dist").text("-"); $("#s-brg").text("no position from the phone"); }
+    }
+    $(".fo-cone").css({transform: "rotate(" + h + "deg)", display: heading === null ? "none" : ""});
+  }
+  $("#fo-cmp-on").on("click", function() {
+    function on() {
+      window.addEventListener("deviceorientation", function(e) {
+        if (e.webkitCompassHeading !== undefined) heading = e.webkitCompassHeading;
+        else if (e.absolute && e.alpha !== null) heading = (360 - e.alpha) % 360;
+        else return;
+        arrows();
+      }, true);
+      $("#fo-cmp-on").attr("aria-pressed", "true");
+    }
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === "function")
+      DeviceOrientationEvent.requestPermission().then(function(s) { if (s === "granted") on(); else status("Compass refused", true); }, function(e) { status("Compass: " + e, true); });
+    else if (window.DeviceOrientationEvent) on();
+    else status("No compass in this browser", true);
+  });
+
+  /* ---- the radio: the phone's position goes to it by itself while the app is open ("pos LAT LON ACC", as the Panel's GPS
+   * button), once this browser may operate (paired); moved 20 m, or every two minutes standing still */
+  let link = null, ses = null, sent = 0, sentAt = null;
+  function send(s) { return !!link && link.send(s); }
+  function sendPos(force) {
+    if (!me || !ses || ses.role === "view" || !link || !link.up) return;
+    const moved = !sentAt || km(sentAt, [me.lat, me.lon]) >= 0.02;
+    if (!force && !moved && Date.now() - sent < 120000) return;
+    if (send("pos " + me.lat.toFixed(6) + " " + me.lon.toFixed(6) + " " + Math.round(me.acc))) { sent = Date.now(); sentAt = [me.lat, me.lon]; }
+  }
+  link = RadioLink.create({
+    url: function() {
+      return $.get("/api/remote").then(function(c) {
+        if (!c.enabled) return null;
+        return location.protocol === "https:" ? "wss://" + location.host + "/ws/remote" : "ws://" + location.hostname + ":" + c.port + "/";
+      }, function() { return null; });
+    },
+    ping: "ping",
+    onOpen: function() { ses.onOpen(); },
+    onText: function(t) {
+      const sp = t.indexOf(" "), head = sp < 0 ? t : t.slice(0, sp), body = sp < 0 ? "" : t.slice(sp + 1);
+      if (ses.onText(head, body)) { RadioLink.health(document.getElementById("health"), ses.chips()); sendPos(true); return; }
+      if (head === "err") status(body, true);
+    },
+    onClose: function() {},
+    onStall: function() {},
+  });
+  ses = RadioSession.create({send: send, status: status, el: document.getElementById("ses"), onChange: function() { sendPos(true); }});
+  link.connect();
+  setInterval(function() { sendPos(false); }, 10000);
+
+  /* ---- the phone's position */
+  const $gps = $("#fo-gps");
+  let first = true;
+  if (navigator.geolocation && window.isSecureContext) {
+    $gps.text("GPS ...");
+    navigator.geolocation.watchPosition(function(pos) {
+      me = {lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy || 0};
+      $gps.attr("class", "fo-gps ok").text("GPS ±" + Math.round(me.acc) + " m");
+      const ll = [me.lat, me.lon];
+      if (!meDot) {
+        meAcc = L.circle(ll, {radius: me.acc, color: "#5cb8ff", weight: 1, fillOpacity: .12, interactive: false}).addTo(map);
+        meCone = L.marker(ll, {icon: L.divIcon({className: "", iconSize: [32, 44], iconAnchor: [16, 44],
+                                                html: '<div class="fo-cone" style="display:none"></div>'}), interactive: false}).addTo(map);
+        meDot = L.marker(ll, {icon: L.divIcon({className: "", iconSize: [16, 16], html: '<div class="fo-me"></div>'}), interactive: false, zIndexOffset: 2000}).addTo(map);
+      }
+      meAcc.setLatLng(ll).setRadius(me.acc); meCone.setLatLng(ll); meDot.setLatLng(ll);
+      if (first) { first = false; map.setView(ll, 15); loadNear(); }
+      sendPos(false); arrows();
+    }, function(e) {
+      $gps.attr("class", "fo-gps bad").text("GPS refused");
+      status("Position refused: " + e.message, true);
+    }, {enableHighAccuracy: true, maximumAge: 30000, timeout: 60000});
+  } else {
+    $gps.attr("class", "fo-gps bad").text(window.isSecureContext ? "No GPS" : "GPS: https only");
+    status(window.isSecureContext ? "This browser gives no position" : "The phone's position needs the https page", true);
+  }
+})();
+</script>

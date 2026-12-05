@@ -5881,3 +5881,5 @@ def test_dmr():
 
 # The Bands, Digital modes, Time and Files pages, static files: config_pages.py adds their routes to app
 from . import config_pages   # noqa: E402,F401  (last: it imports app and api_error from here)
+# The Field Operations app (fieldops.py, from OlivLoze's fork): the places around the phone, the map tiles
+from . import fieldops   # noqa: E402,F401
