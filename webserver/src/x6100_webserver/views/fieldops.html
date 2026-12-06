@@ -63,6 +63,8 @@
   .fo-cross i{position:absolute;left:18px;top:18px;width:20px;height:20px;border:2px solid var(--ok);border-radius:50%}
   .fo-nomap{left:50%;top:56px;transform:translateX(-50%);max-width:86%;padding:10px 14px;border-radius:8px;background:rgba(6,7,10,.9);border:1px solid var(--fo-teal);color:var(--fo-teal);font-size:13px;text-align:center;display:grid;gap:8px;justify-items:center}
   .fo-useit{left:50%;bottom:20px;transform:translateX(-50%)}
+  .fo-far{top:12px;left:12px;right:68px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 6px 12px;border-radius:8px;background:rgba(6,7,10,.9);border:1px solid var(--fo-teal);color:var(--fo-teal);font-size:13px}
+  .fo-far span{min-width:0}
 
   .fo-ref{width:20px;height:20px;border-radius:50%;background:var(--pc);border:2px solid #06070a;box-sizing:border-box;font:700 9.5px/16px var(--f-num,ui-monospace,monospace);color:#06070a;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.6)}
   .fo-ref.done{opacity:.5}
@@ -239,6 +241,8 @@
       <div class="fo-ov fo-nomap" id="fo-nomap" hidden>No map on the radio's card here: Offline has the radio download it
         <button type="button" class="fo-btn sm ghost" id="fo-gohome" hidden>Go to the maps on the card</button></div>
       <button type="button" class="fo-ov fo-btn go fo-useit" id="fo-useit" hidden>Use the crosshair here</button>
+      <div class="fo-ov fo-far" id="fo-far" hidden><span>No photo this far out</span>
+        <button type="button" class="fo-btn sm ghost" id="fo-farin">Zoom in</button></div>
     </div>
 
     <aside class="fo-panel" id="fo-panel">
@@ -444,6 +448,8 @@
   const OFF_Z = 10;
   /* Taken off and put back: Leaflet's redraw() keeps the level it had, none when the map was further out (zIndex keeps
    * the finer levels over it) */
+  /* Offline further out than the photos: say so, and a way back in (round the zone's centre) */
+  function farSay() { $("#fo-far").prop("hidden", !mOn || !coarse || map.getZoom() >= OFF_Z); }
   function coarseFrom(z) { if (coarse) { coarse.options.minZoom = z; coarse.remove(); coarse.addTo(map); } }
   try { const v = JSON.parse(localStorage.getItem("x6100fieldops") || "null"); if (v && v.length === 3) { start = v; saved = true; } } catch (e) {}
   const map = L.map("fo-map", {zoomControl: false, attributionControl: true, minZoom: 11, maxZoom: 19}).setView([start[0], start[1]], start[2]);
@@ -917,9 +923,9 @@
         $("#m-at button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-at") === mAt)); });
       }
       $("#fo-cross").prop("hidden", mAt !== "cross");
-      mDraw(true); mPlanSoon(); mZones(); mPoll();
+      mDraw(true); mPlanSoon(); mZones(); mPoll(); setTimeout(farSay, 300);
     } else {
-      zoneLayer.remove(); refLayer.addTo(map); coarseFrom(11); map.setMinZoom(11); loadBox();
+      zoneLayer.remove(); refLayer.addTo(map); coarseFrom(11); map.setMinZoom(11); loadBox(); $("#fo-far").prop("hidden", true);
       if (!picking) $("#fo-cross").prop("hidden", true);
       clearTimeout(mTimer);
     }
@@ -961,6 +967,8 @@
     mDraw(true); mPlanSoon();
   });
   map.on("moveend", function() { if (mOn && mAt === "cross") { mDraw(false); mPlanSoon(); } });
+  map.on("zoomend", farSay);
+  $("#fo-farin").on("click", function() { map.setView(mCentre(), OFF_Z); });
   $("#m-go").on("click", function() {
     if (!mPlan) return;
     const c = mCentre(), r = mPlan.row;
