@@ -1,0 +1,150 @@
+%# Field Ops' settings, the Setup tab of the Field Ops page (fieldops.html; /field opens it): the reference lists, the
+%# QRZ Logbook profiles, the HOTA and WWFF keys, the activation logs. Every stored key says only Set or Not set.
+<details class="fo-acc" open>
+  <summary><svg class="i"><use href="#i-list"/></svg><b>Reference lists</b><span class="fo-pill" id="refs-date"></span></summary>
+  <div class="fo-accb">
+    <p class="fo-hint" id="refs"></p>
+    <button type="button" class="fo-btn go" id="update"><svg class="i"><use href="#i-sync"/></svg>Update the lists</button>
+    <span class="status" id="ustatus"></span>
+    <p class="fo-hint">The radio downloads them on its own WiFi: POTA, SOTA, WWBOTA, HOTA, WWFF, TOTA, WCA, MOTA, lighthouses and LLOTA.</p>
+  </div>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-key"/></svg><b>QRZ Logbook</b><span class="fo-pill" id="qrz-pill"></span></summary>
+  <form class="fo-accb" id="qrz">
+    <p class="fo-hint">Up to three profiles, a callsign with its Logbook API key (QRZ.com, Logbook, Settings): the active one takes the uploads, from the next one. QRZ.com gives the key with a paid subscription (XML level or higher).</p>
+    % for n in (1, 2, 3):
+    <div class="fo-prof">
+      <label class="fo-radio"><input type="radio" name="qactive" value="{{n}}" id="qact{{n}}"> Profile {{n}} <small id="qstate{{n}}"></small></label>
+      <input id="qcall{{n}}" type="text" autocomplete="off" maxlength="16" placeholder="Callsign" class="fo-in fo-call">
+      <input id="qkey{{n}}" type="password" autocomplete="off" maxlength="128" placeholder="New key (empty = keep)" class="fo-in">
+      <button type="button" class="fo-btn red qclear" data-n="{{n}}">Clear</button>
+    </div>
+    % end
+    <button type="submit" class="fo-btn go">Save</button>
+    <span class="status" id="status"></span>
+  </form>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-key"/></svg><b>HOTA spots</b><span class="fo-pill" id="hkey-state"></span></summary>
+  <form class="fo-accb" id="hota">
+    <p class="fo-hint">cqhota.app takes spots with your own key (cqhota.app, My account, Integration API key). Without it HOTA spots go to the DX cluster only. A new key replaces the stored one; empty keeps it.</p>
+    <div class="fo-keyrow"><input id="hkey" type="password" autocomplete="off" maxlength="128" placeholder="New key (empty = keep)" class="fo-in">
+      <button type="button" class="fo-btn red kclear" data-name="hota">Clear</button></div>
+    <button type="submit" class="fo-btn go">Save</button>
+    <span class="status" id="hstatus"></span>
+  </form>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-key"/></svg><b>WWFF spots</b><span class="fo-pill" id="wkey-state"></span></summary>
+  <form class="fo-accb" id="wwff">
+    <p class="fo-hint">The WWFF Spotline (spots.wwff.co) takes spots with your own API key, asked to the Spotline team. Without it WWFF spots go to the DX cluster only. A new key replaces the stored one; empty keeps it.</p>
+    <div class="fo-keyrow"><input id="wkey" type="password" autocomplete="off" maxlength="128" placeholder="New key (empty = keep)" class="fo-in">
+      <button type="button" class="fo-btn red kclear" data-name="wwff">Clear</button></div>
+    <button type="submit" class="fo-btn go">Save</button>
+    <span class="status" id="wstatus"></span>
+  </form>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-book"/></svg><b>Activation logs</b><span class="fo-pill" id="logs-n"></span></summary>
+  <div class="fo-accb">
+    <div class="fo-list" id="logs"></div>
+    <span class="status" id="lstatus"></span>
+  </div>
+</details>
+
+<details class="fo-acc">
+  <summary><svg class="i"><use href="#i-antenna"/></svg><b>Link to the radio</b></summary>
+  <div class="fo-accb"><div id="health"></div>
+    <p class="fo-hint">Pairing this browser (Remote) lets it choose a reference on the radio, send the phone's position, import places and start map downloads.</p></div>
+</details>
+
+<script>
+(function() {
+  "use strict";
+  function showStatus(id, text, error) {
+    const el = $(id);
+    el.toggleClass("error", !!error);
+    el.html('<span class="dot"></span>').append(document.createTextNode(text));
+  }
+  let timer = null;
+  function render(data) {
+    let active = "";
+    data.qrz.profiles.forEach(function(p, i) {
+      const n = i + 1;
+      $("#qcall" + n).val(p.call);
+      $("#qstate" + n).text(p.key ? "key set" : "no key");
+      $("#qact" + n).prop("checked", data.qrz.active === n).prop("disabled", !p.key);
+      $(".qclear[data-n=" + n + "]").prop("disabled", !p.key);
+      if (data.qrz.active === n) active = p.call;
+    });
+    $("#qrz-pill").text(active || "Off").toggleClass("ok", !!active);
+    $("#hkey-state").text(data.hota_key ? "Set" : "Not set").toggleClass("ok", !!data.hota_key);
+    $("#wkey-state").text(data.wwff_key ? "Set" : "Not set").toggleClass("ok", !!data.wwff_key);
+    $(".kclear[data-name=hota]").prop("disabled", !data.hota_key);
+    $(".kclear[data-name=wwff]").prop("disabled", !data.wwff_key);
+    const r = data.refs;
+    $("#refs").text(r ? `${r.parks} parks, ${r.summits} summits, ${r.bunkers} bunkers, ${r.hota} HOTA, ${r.wwff} WWFF, ${r.towers} towers, ${r.castles} castles, ${r.mills} mills, ${r.lights} lighthouses, ${r.lakes} lakes · ${r.size}` : "No list yet: Update (needs internet on the radio).");
+    $("#refs-date").text(r ? r.date : "None").toggleClass("ok", !!r);
+    $("#update").prop("disabled", data.update.running);
+    if (data.update.running) showStatus("#ustatus", data.update.progress ? "Downloading " + data.update.progress : "Downloading…");
+    else if (data.update.result) showStatus("#ustatus", data.update.result, data.update.result.startsWith("error"));
+    clearTimeout(timer);
+    if (data.update.running) timer = setTimeout(load, 3000);
+    const $l = $("#logs").empty();
+    $("#logs-n").text(data.logs.length || "None");
+    data.logs.forEach(function(log) {
+      $('<div class="fo-li fo-log">').append(
+        $("<span>").append($("<a download>").attr("href", "/field/logs/" + encodeURIComponent(log.name)).append($("<b>").text(log.name)),
+                           $("<small>").text(log.size + " · " + log.date)),
+        $("<button type='button' class='fo-btn red sm'>").text("Delete").on("click", function() { deleteLog(log.name); })).appendTo($l);
+    });
+    if (!data.logs.length) $l.append('<div class="fo-li"><span class="fo-hint">No logs yet</span></div>');
+  }
+  function load() { $.get("/api/field", {}, render); }
+  load();
+
+  function post(url, data, ok, statusId) {
+    $.ajax({url: url, type: "POST", data: JSON.stringify(data), contentType: "application/json; charset=utf-8", dataType: "json",
+            success: function(r) { render(r); if (ok) showStatus(statusId, ok); },
+            error: function(xhr) { showStatus(statusId, xhr.responseJSON ? xhr.responseJSON.msg : "Failed", true); }});
+  }
+  $("#qrz").on("submit", function(e) {
+    e.preventDefault();
+    const profiles = [1, 2, 3].map(function(n) { return {call: $("#qcall" + n).val().trim(), key: $("#qkey" + n).val().trim()}; });
+    post("/api/field/qrz", {active: parseInt($("input[name=qactive]:checked").val() || "0"), profiles: profiles}, "Saved: used at the next upload", "#status");
+    [1, 2, 3].forEach(function(n) { $("#qkey" + n).val(""); });
+  });
+  $(".qclear").on("click", function() {
+    const n = $(this).data("n");
+    if (!confirm("Clear profile " + n + " (" + ($("#qcall" + n).val() || "no call") + ") and its key?")) return;
+    post("/api/field/qrz", {remove: parseInt(n)}, "Cleared", "#status");
+  });
+  /* A key is only ever replaced by a typed one or taken away by Clear: an empty field changes nothing */
+  [["hota", "#hkey", "#hstatus"], ["wwff", "#wkey", "#wstatus"]].forEach(function(k) {
+    $("#" + k[0]).on("submit", function(e) {
+      e.preventDefault();
+      const key = $(k[1]).val().trim();
+      if (!key) { showStatus(k[2], "Nothing typed: the stored key stays. Clear takes it away."); return; }
+      post("/api/field/" + k[0], {key: key}, "Saved: the new key is used at the next spot", k[2]);
+      $(k[1]).val("");
+    });
+  });
+  $(".kclear").on("click", function() {
+    const name = $(this).data("name");
+    if (!confirm("Clear the " + name.toUpperCase() + " key? Spots then go to the DX cluster only, until a new key is saved.")) return;
+    post("/api/field/" + name, {remove: true}, "Cleared", name === "hota" ? "#hstatus" : "#wstatus");
+  });
+  $("#update").on("click", function() { post("/api/field/update", {}, null, "#ustatus"); });
+  function deleteLog(name) {
+    if (!confirm(`Delete the log "${name}"? Its QSOs go from the worked-before list of FT8, FT4 and JS8 too. Download it first if you still need it: this cannot be undone.`)) return;
+    $.ajax({url: "/api/field/logs/" + encodeURIComponent(name), type: "DELETE", dataType: "json",
+            success: function(r) { render(r); showStatus("#lstatus", r.note ? `Deleted ${name}; ${r.note}` : "Deleted " + name, !!r.note); },
+            error: function(xhr) { showStatus("#lstatus", xhr.responseJSON ? xhr.responseJSON.msg : "Failed", true); }});
+  }
+})();
+</script>

@@ -1779,7 +1779,8 @@ def run_field_update():
 
 @app.route('/field')
 def field():
-    return bottle.template('field')
+    """Field Ops' settings are the Setup tab of the Field Ops page now (views/field_setup.html)"""
+    bottle.redirect('/fieldops#setup')
 
 
 @app.get('/api/field')
