@@ -88,7 +88,8 @@
     $(".kclear[data-name=hota]").prop("disabled", !data.hota_key);
     $(".kclear[data-name=wwff]").prop("disabled", !data.wwff_key);
     const r = data.refs;
-    $("#refs").text(r ? `${r.parks} parks, ${r.summits} summits, ${r.bunkers} bunkers, ${r.hota} HOTA, ${r.wwff} WWFF, ${r.towers} towers, ${r.castles} castles, ${r.mills} mills, ${r.lights} lighthouses, ${r.lakes} lakes · ${r.size}` : "No list yet: Update (needs internet on the radio).");
+    const k = function(n) { return Number(n).toLocaleString(); };
+    $("#refs").text(r ? `${k(r.parks)} parks, ${k(r.summits)} summits, ${k(r.bunkers)} bunkers, ${k(r.hota)} HOTA, ${k(r.wwff)} WWFF, ${k(r.towers)} towers, ${k(r.castles)} castles, ${k(r.mills)} mills, ${k(r.lights)} lighthouses, ${k(r.lakes)} lakes · ${r.size}` : "No list yet: Update (needs internet on the radio).");
     $("#refs-date").text(r ? r.date : "None").toggleClass("ok", !!r);
     $("#update").prop("disabled", data.update.running);
     if (data.update.running) showStatus("#ustatus", data.update.progress ? "Downloading " + data.update.progress : "Downloading…");
