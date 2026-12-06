@@ -12,6 +12,7 @@
 #include "screen_main.h"
 #include "board.h"
 
+#include "field_maps.h"
 #include "ft8/ft2.h"
 #include "gui_styles.h"
 #include "theme.h"
@@ -1409,6 +1410,7 @@ static void rx_tx_cb(lv_event_t *e) {
     lv_event_code_t code = lv_event_get_code(e);
 
     backlight_tx(code == EVENT_RADIO_TX);
+    field_maps_tx(code == EVENT_RADIO_TX);     /* no map download while on the air */
     lv_event_send(meter, code, NULL);
     lv_event_send(tx_info, code, NULL);
     lv_event_send(spectrum, code, NULL);

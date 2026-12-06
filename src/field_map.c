@@ -453,7 +453,7 @@ static void draw_cb(lv_event_t *e) {
 
     /* not one tile in the view: the place is outside the area the card was made for, say so rather than show black */
     if (!shown) {
-        static const char *l1 = "No map here", *l2 = "outside the area of the tiles on the card";
+        static const char *l1 = "No map here", *l2 = "MAPS, the last tile, downloads it (WiFi)";
         lv_point_t         s1, s2;
         lv_coord_t         mx = area.x1 + w / 2, my = area.y1 + h / 2 + 34;
 

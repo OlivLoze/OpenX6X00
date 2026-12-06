@@ -5,8 +5,9 @@
 #
 #   x6100-maps plan LAT LON [--detail D] [--km R]   what each radius would take, a line as each is counted (the
 #                                       large ones take the radio a while): "src {source: {id, name, credit},
-#                                       light_only, detail, free_mb}", then "row {km, tiles, missing, dl_mb, sd_mb,
-#                                       min, places}" from the smallest radius up, and "ok"; --km: that radius only
+#                                       light_only, detail, free_mb}", "pts [[lat, lon, programme], ...]" (the places
+#                                       for a map, 400 at most), then "row {km, tiles, missing, dl_mb, sd_mb, min,
+#                                       places}" from the smallest radius up, and "ok"; --km: that radius only
 #   x6100-maps get LAT LON --km R [--detail D] [--name N]   download what is missing there, as a zone
 #   x6100-maps update ZONE              again what a zone misses, and its tiles older than two years
 #   x6100-maps zones                    "ok [{id, name, lat, lon, km, detail, date, tiles, mb, state, source}]"
@@ -20,8 +21,8 @@
 #
 # A download (get, update) runs alone (<dir>/.maps.lock) and writes one line of JSON in <dir>/.maps.progress for
 # the GUI and the web page: {state: run|pause|wait|done|stopped|error, zone, name, done, total, have, none, bytes,
-# rate, left_s, source, why}. "wait": no internet, tried again every 30 s. While <dir>/.maps.pause is there it
-# pauses: the GUI makes it while the radio transmits, and for Pause. SIGTERM stops it; get or update again goes on
+# rate, left_s, source, why, pid}. "wait": no internet, tried again every 30 s. While <dir>/.maps.pause (Pause) or
+# <dir>/.maps.tx (the GUI, while the radio transmits) is there it pauses. SIGTERM stops it; get or update again goes on
 # from there (the tiles on the card are not fetched again). Each tile is written as .part and then renamed.
 # Nearest first, ring by ring round the centre. Four downloads at a time at most; a service that refuses (429, 503)
 # gets a minute's rest. A zone is <dir>/tiles/zones/<id>.json and the list of its tiles <id>.tiles ("z x y").
@@ -50,6 +51,7 @@ TILES = os.path.join(FIELD_DIR, "tiles")
 ZONES = os.path.join(TILES, "zones")
 PROGRESS = os.path.join(FIELD_DIR, ".maps.progress")
 PAUSE = os.path.join(FIELD_DIR, ".maps.pause")
+PAUSE_TX = os.path.join(FIELD_DIR, ".maps.tx")
 LOCK = os.path.join(FIELD_DIR, ".maps.lock")
 RADII = (10, 25, 50, 100, 200, 500)
 DETAILS = ("light", "normal", "fine")
@@ -200,7 +202,7 @@ def tile_url(url, z, x, y):
 # ---- what a zone needs
 
 def places(lat, lon, km):
-    """The places of the lists within km: (distance, lat, lon, name), nearest first"""
+    """The places of the lists within km: (distance, lat, lon, name, programme letter), nearest first"""
     out = []
     dla = km / 110.5 + 0.01
     dlo = km / (111.3 * max(0.01, math.cos(math.radians(lat)))) + 0.01
@@ -222,7 +224,7 @@ def places(lat, lon, km):
                     continue
                 d = km_between(lat, lon, la, lo)
                 if d <= km:
-                    out.append((d, la, lo, p[2]))
+                    out.append((d, la, lo, p[2], p[0][:1]))
     out.sort()
     return out
 
@@ -245,7 +247,7 @@ def wanted(lat, lon, km, detail, srcs, pl=None):
             if srcs.for_tile(z, x, y):
                 seen.add((x << 20) | y)
                 yield z, x, y
-        for _, la, lo, _ in pl if round_m else ():
+        for pd, la, lo, *_ in pl if round_m else ():
             for x, y in round_tiles(la, lo, z, round_m):
                 k = (x << 20) | y
                 if k not in seen:
@@ -298,7 +300,12 @@ def plan(lat, lon, detail, radii, out=print):
         detail = "light"
     out("src " + json.dumps({"source": {"id": main["id"], "name": main["name"], "credit": main["credit"]},
                              "light_only": light_only, "detail": detail, "free_mb": free_mb()}), flush=True)
-    pl = places(lat, lon, max(radii)) if detail != "light" else []
+    pl = every = places(lat, lon, max(radii))
+    # the places for the screen's map: all of them up to 400, else a sample over the whole area
+    step = max(1, len(pl) // 400)
+    out("pts " + json.dumps([[round(p[1], 4), round(p[2], 4), p[4]] for p in pl[::step][:400]]), flush=True)
+    if detail == "light":
+        pl = []
     have = have_set()
     for km in radii:
         tiles = missing = kb = 0
@@ -309,7 +316,7 @@ def plan(lat, lon, detail, radii, out=print):
                 kb += srcs.for_tile(z, x, y)[0].get("kb", KB_EOX)
         out("row " + json.dumps({"km": km, "tiles": tiles, "missing": missing, "dl_mb": round(kb / 1024),
                                  "sd_mb": round(missing * KB_SD / 1024), "min": math.ceil(missing / RATE / 60),
-                                 "places": sum(1 for p in pl if p[0] <= km)}), flush=True)
+                                 "places": sum(1 for p in every if p[0] <= km)}), flush=True)
 
 
 # ---- the zones
@@ -320,7 +327,7 @@ def zone_id(lat, lon, km, detail):
 
 def zone_name(lat, lon):
     pl = places(lat, lon, 15)
-    for _, _, _, name in pl:
+    for _, _, _, name, _ in pl:
         name = name.split(": ", 1)[-1].strip()
         if name:
             return name[:40]
@@ -382,7 +389,7 @@ def zones_adopt():
         x = sorted(xs)[len(xs) // 2]
         ys = sorted(have[13][x])
         lat, lon = tile_centre(13, x, ys[len(ys) // 2])
-    zone_save({"id": "before", "name": "Before (made elsewhere)", "lat": round(lat, 4), "lon": round(lon, 4), "km": 0,
+    zone_save({"id": "before", "name": "Earlier tiles", "lat": round(lat, 4), "lon": round(lon, 4), "km": 0,
                "detail": "", "date": time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(TILES))), "tiles": n,
                "bytes": size, "state": "done", "source": ""})
 
@@ -467,14 +474,15 @@ class Run:
         left = (self.total - self.done) / rate if rate > 0.05 else -1
         d = {"state": self.state, "zone": self.zone["id"], "name": self.zone["name"], "done": self.done, "total": self.total,
              "have": self.have, "none": self.none, "bytes": self.bytes, "rate": round(rate, 1), "left_s": int(left),
-             "source": self.zone.get("source", ""), "why": self.why}
+             "source": self.zone.get("source", ""), "why": self.why, "pid": os.getpid(),
+             "tx": os.path.exists(PAUSE_TX)}
         tmp = PROGRESS + ".tmp"
         with open(tmp, "w") as f:
             f.write(json.dumps(d) + "\n")
         os.replace(tmp, PROGRESS)
 
     def wait_while_paused(self):
-        while os.path.exists(PAUSE) and not self.stop:
+        while (os.path.exists(PAUSE) or os.path.exists(PAUSE_TX)) and not self.stop:
             if self.state != "pause":
                 self.state = "pause"
                 self.progress(True)
