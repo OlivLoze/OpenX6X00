@@ -141,6 +141,7 @@
       <a class="go wide" id="s-gmaps" target="_blank" rel="noopener">Directions in Google Maps</a>
       <a id="s-amaps" target="_blank" rel="noopener">Apple Maps</a>
       <button type="button" id="s-copy">Copy the position</button>
+      <button type="button" class="wide" id="s-radio">Choose it on the radio</button>
       <button type="button" class="wide" id="s-edit" hidden>Edit this place</button>
     </div>
   </div>
@@ -302,6 +303,13 @@
     if (!sel) return;
     const t = sel[3].toFixed(5) + ", " + sel[4].toFixed(5);
     (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function() { status("Copied: " + t); }, function() { status(t); });
+  });
+
+  /* The radio's reference: "field ref REF", as its Ref... would take it (the radio's screen says what came of it) */
+  $("#s-radio").on("click", function() {
+    if (!sel) return;
+    if (!ses || ses.role === "view" || !link || !link.up) { status("Pair this browser first (Remote) to choose on the radio", true); return; }
+    if (send("field ref " + sel[1])) status("Sent to the radio: " + sel[1] + "...");
   });
 
   /* ---- Near: the places nearest the phone (the map's middle without a position) */
@@ -614,6 +622,7 @@
     onText: function(t) {
       const sp = t.indexOf(" "), head = sp < 0 ? t : t.slice(0, sp), body = sp < 0 ? "" : t.slice(sp + 1);
       if (ses.onText(head, body)) { RadioLink.health(document.getElementById("health"), ses.chips()); sendPos(true); return; }
+      if (head === "field" && body.indexOf("sent ") === 0) status("The radio has " + body.slice(5) + ": Field Ops shows it, its screen says if it was refused");
       if (head === "err") status(body, true);
     },
     onClose: function() {},

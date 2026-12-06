@@ -31,7 +31,8 @@
  *  need operate and control: one holder at a time for what touches the RF side, taken with
  *  "control take" (refused while the radio is on the air), given back with "control release";
  *  "ctl WHO MINE" tells every client who has it (none, local, tci, browser NAME). The log needs
- *  operate. An admin lists the sessions ("sessions" -> "sessions [...]") and ends one ("revoke
+ *  operate, as "field ref REF" (the Field Operations page: that reference chosen in Field Ops, as Ref... does,
+ *  answered "field sent REF"; what came of it shows on the radio). An admin lists the sessions ("sessions" -> "sessions [...]") and ends one ("revoke
  *  N": its sockets close, its token is gone); "unpair" forgets the caller's own. A held PTT
  *  key is a lease: "key PTT 1 HOLD" presses it, HOLD the page's number for the press, and the
  *  page repeats it every second; the radio unkeys without it for three seconds, and after three
@@ -2319,6 +2320,11 @@ static void name_clean(char *dst, size_t n, const char *src) {
         snprintf(dst, n, "browser");
 }
 
+/* The LVGL thread: the reference the phone chose (dialog_field_choose says on the screen what came of it) */
+static void field_ref_apply(void *arg) {
+    dialog_field_choose(arg);
+}
+
 static void handle_text(client_t *c, char *text) {
     char *a[4] = {0};
     int   n    = 0;
@@ -2332,6 +2338,21 @@ static void handle_text(client_t *c, char *text) {
     if (!strncmp(text, "js8 send ", 9)) {   /* the message as it is: it has spaces */
         if (allowed(c, ROLE_OPERATE, true) && !app_js8_cmd("send", text + 9))
             client_text(c, "err js8 send: an empty message, one too long, or the radio is busy");
+        return;
+    }
+    if (!strncmp(text, "field ref ", 10)) { /* the Field Operations page: "Choose on the radio"; a lighthouse has a space */
+        char ref[16];
+        if (!allowed(c, ROLE_OPERATE, false))
+            return;
+        size_t len = strlen(text + 10);
+        if (len == 0 || len >= sizeof(ref) || strspn(text + 10, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+                                                                "0123456789-/ ") != len) {
+            client_text(c, "err field ref REF");
+            return;
+        }
+        memcpy(ref, text + 10, len + 1);
+        scheduler_put(field_ref_apply, ref, len + 1);
+        client_textf(c, "field sent %s", ref);
         return;
     }
     if (!strncmp(text, "log ", 4)) {        /* the text as it is: names have spaces */

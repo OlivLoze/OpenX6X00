@@ -78,6 +78,7 @@
 #endif
 #define REFS_PATH   FIELD_DIR "/refs.tsv"
 #define XOTA_PATH   FIELD_DIR "/xota.tsv"   /* XOTA: your own places, never downloaded, never spotted */
+#define XOTA_OWN    FIELD_DIR "/xota_perso.tsv"   /* XOTA too: the places made on the phone (Field Operations page) */
 #define STATE_PATH  FIELD_DIR "/state"
 #define HOTA_KEY    FIELD_DIR "/hota.conf"   /* written by the web page (Field Ops) */
 #define WWFF_KEY    FIELD_DIR "/wwff.conf"
@@ -695,8 +696,17 @@ static void *near_thread(void *arg) {
         int         b = field_refs_near(XOTA_PATH, 'X', r->lat, r->lon, x, MAX_NEAR);
 
         r->n = field_refs_merge(r->refs, a, x, b, MAX_NEAR);
+        b    = field_refs_near(XOTA_OWN, 'X', r->lat, r->lon, x, MAX_NEAR);
+        r->n = field_refs_merge(r->refs, r->n, x, b, MAX_NEAR);
+    } else if (r->prog == 'X') {
+        /* The list made on a PC and the places made on the phone, as one */
+        field_ref_t x[MAX_NEAR];
+        int         a = field_refs_near(XOTA_PATH, 'X', r->lat, r->lon, r->refs, MAX_NEAR);
+        int         b = field_refs_near(XOTA_OWN, 'X', r->lat, r->lon, x, MAX_NEAR);
+
+        r->n = field_refs_merge(r->refs, a, x, b, MAX_NEAR);
     } else {
-        r->n = field_refs_near(r->prog == 'X' ? XOTA_PATH : REFS_PATH, r->prog, r->lat, r->lon, r->refs, MAX_NEAR);
+        r->n = field_refs_near(REFS_PATH, r->prog, r->lat, r->lon, r->refs, MAX_NEAR);
     }
     scheduler_put(near_result_cb, r, sizeof(*r));
     free(r);
@@ -783,6 +793,13 @@ static void near_lookup(bool force) {
         xota_mtime = sb.st_mtime;
         xota_ino   = sb.st_ino;
         force      = true;
+    }
+    static time_t own_mtime;        /* and our own places, written by the web page at each change (a new file) */
+    static ino_t  own_ino;
+    if (stat(XOTA_OWN, &sb) == 0 && (sb.st_mtime != own_mtime || sb.st_ino != own_ino)) {
+        own_mtime = sb.st_mtime;
+        own_ino   = sb.st_ino;
+        force     = true;
     }
     if (!force && near_prog == st.prog && near_n != -2 && fabs(lat - near_lat) < 0.003 && fabs(lon - near_lon) < 0.004)
         return;
@@ -890,6 +907,12 @@ static int               cols_n;
 
 static void row_click_cb(lv_event_t *e);
 
+/* One of our own places, made on the phone: XOTA-P and its number (the web page's, and construire_xota's own corners) */
+#define OWN_COLOR 0xff9100    /* drawn amber, in the list and on the map (field_map.c), as on the page */
+static bool ref_own(const field_ref_t *r) {
+    return r->type == 'X' && !strncmp(r->ref, "XOTA-P", 6);
+}
+
 static void list_create(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w, lv_coord_t h,
                         const lv_coord_t *widths, int n) {
     list = panel(parent, x, y, w, h);
@@ -964,7 +987,9 @@ static void list_select(int k) {
 
         lv_obj_set_style_bg_color(row, st.screen == SCR_PROG ? prog_accent() : TC(warn), 0);
         lv_obj_set_style_bg_opa(row, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_text_color(row, on ? lv_color_black() : TC(text), 0);
+        bool      own = st.screen == SCR_PROG && near_prog == st.prog && i < near_n && ref_own(&near[i]);
+
+        lv_obj_set_style_text_color(row, on ? lv_color_black() : own ? lv_color_hex(OWN_COLOR) : TC(text), 0);
     }
     lv_obj_scroll_to_view(lv_obj_get_child(list, sel), LV_ANIM_OFF);
     if (map_obj) {
@@ -1418,6 +1443,7 @@ static void map_fill(void) {
                 p[n].lon  = near[k].lon;
                 p[n].kind = ref_kind(&near[k]);
                 p[n].done = ref_done(near[k].ref);
+                p[n].own  = ref_own(&near[k]);
                 n++;
             }
     field_map_points(p, n);
@@ -1457,7 +1483,7 @@ static void prog_info_update(void) {
         lv_label_set_text(info_name, near_n == -1 && st.prog != 'G'       ? "No reference list"
                                      : !have_pos                          ? "No position"
                                      : near_n == 0 && near_prog == 'G' && st.prog == 'G' ? "Ref...: type your tile"
-                                     : near_n == 0 && near_prog == 'X' && st.prog == 'X' ? "Your xota.tsv is empty"
+                                     : near_n == 0 && near_prog == 'X' && st.prog == 'X' ? "No place yet: add them on the phone"
                                      : near_n == 0 && near_prog == st.prog ? "None in the list: Update list"
                                                                           : "Looking...");
     }
@@ -1494,7 +1520,7 @@ static const char *ref_hint(void) {
                                    ? "4-character locator: Ref... your tile, or GPS"
                                    : "MFK: a tile (km: to its edge).  Ref...: any tile")
            : st.prog == 'X' && (near_n == -1 || (near_n == 0 && near_prog == 'X'))
-               ? "XOTA is your own list: copy your xota.tsv to /mnt/field (see the manual)"
+               ? "XOTA is your own list: add places on the phone (Field Operations), or copy a xota.tsv"
            : near_n == -1 || (near_n == 0 && near_prog == st.prog)
                ? "No reference list yet: Update list (page 2), with WiFi"
            : st.prog == 'C' ? "MFK: choose the castle.  Ref...: any castle by its number (most have no position)"
@@ -2455,7 +2481,8 @@ static bool set_ref(const char *in) {
         state_save();
         return true;
     }
-    bool found = field_refs_find(field_ref_prog(ref) == 'X' ? XOTA_PATH : REFS_PATH, ref, &r);
+    bool found = field_ref_prog(ref) == 'X' ? field_refs_find(XOTA_PATH, ref, &r) || field_refs_find(XOTA_OWN, ref, &r)
+                                            : field_refs_find(REFS_PATH, ref, &r);
     char lh[16];
     if (!found && field_ref_lh(ref, lh, sizeof(lh)) && strcmp(lh, ref) && field_refs_find(REFS_PATH, lh, &r)) {
         snprintf(ref, sizeof(ref), "%s", lh);   /* a lighthouse as the list writes it: BEL-2 is BEL 002 */
@@ -2486,6 +2513,25 @@ static bool set_ref(const char *in) {
     st.prog     = r.type;
     state_save();
     return true;
+}
+
+void dialog_field_choose(const char *ref) {
+    char prog = st.prog;
+
+    if (st.active) {
+        msg_update_text_fmt("From the phone: %s not taken, end the activation first", ref);
+        return;
+    }
+    if (st.prog == 'G')
+        st.prog = 'N';      /* not a tile the phone sends: set_ref would read it as one */
+    if (!set_ref(ref)) {
+        st.prog = prog;
+        return;
+    }
+    st.screen = SCR_PROG;
+    state_save();
+    msg_update_text_fmt("From the phone: %s, in Field Ops", st.ref.ref);
+    refresh();
 }
 
 static bool ref_ok_cb(void) {
