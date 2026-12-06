@@ -1839,6 +1839,7 @@ static int       maps_zones_mb;
 static bool      maps_del_armed;
 static time_t    maps_del_armed_at;
 static bool      maps_run_page_set;           /* the download's view has its buttons */
+static char      maps_run_zone[48];           /* the zone the download's view was made for */
 static lv_obj_t *maps_obj, *maps_note, *maps_card, *maps_pc, *maps_bar, *maps_kv, *maps_where, *maps_what;
 
 static void maps_cb(button_data_t *b);
@@ -2136,7 +2137,13 @@ static void maps_run_fill(void) {
     lv_label_set_text_fmt(maps_pc, "%d %%", pc);
     lv_obj_set_width(maps_bar, (W - 448) * pc / 100);
     maps_mb(a, sizeof(a), (int)(p.bytes / 1048576));
-    const char *what = p.running ? (p.tx ? "Paused: the radio transmits" : !strcmp(p.state, "pause") ? "Paused"
+    /* the zone came after the view was made (x6100-maps had not said yet): the view again, with its map */
+    if (strcmp(p.zone, maps_run_zone)) {
+        show(SCR_MAPS);
+        return;
+    }
+    const char *what = p.running ? (p.tx ? "Paused: the radio transmits" : !strcmp(p.state, "prep") ? "Preparing: the card's tiles"
+                                    : !strcmp(p.state, "pause") ? "Paused"
                                     : !strcmp(p.state, "wait") ? "No internet: trying again" : "Downloading")
                      : !strcmp(p.state, "done") ? "Done" : !strcmp(p.state, "error") ? "Stopped: error" : "Stopped";
     if (p.left_s < 0 || !p.running)
@@ -2175,6 +2182,7 @@ static void build_maps_run(void) {
     lv_coord_t            h = body_h - STATUS_H - 12;
 
     field_maps_read(&p);
+    snprintf(maps_run_zone, sizeof(maps_run_zone), "%s", p.zone);
     head_set("maps", "OFFLINE MAPS");
     lv_obj_t *l = panel(body, 8, 6, 384, h);
     maps_obj = field_zone_create(l, 4, 4, 376, h - 46);

@@ -6,7 +6,7 @@
 #   x6100-maps plan LAT LON [--detail D] [--km R]   what each radius would take, a line as each is counted (the
 #                                       large ones take the radio a while): "src {source: {id, name, credit},
 #                                       light_only, detail, free_mb}", "pts [[lat, lon, programme], ...]" (the places
-#                                       for a map, 400 at most), then "row {km, tiles, missing, dl_mb, sd_mb, min,
+#                                       for a map: the 250 nearest and 150 further out), then "row {km, tiles, missing, dl_mb, sd_mb, min,
 #                                       places}" from the smallest radius up, and "ok"; --km: that radius only
 #   x6100-maps get LAT LON --km R [--detail D] [--name N]   download what is missing there, as a zone
 #   x6100-maps update ZONE              again what a zone misses, and its tiles older than two years
@@ -20,7 +20,7 @@
 # France: IGN's photo with its roads over it, as the tiles made on the Pi before (x6100-tilemix mixes them).
 #
 # A download (get, update) runs alone (<dir>/.maps.lock) and writes one line of JSON in <dir>/.maps.progress for
-# the GUI and the web page: {state: run|pause|wait|done|stopped|error, zone, name, done, total, have, none, bytes,
+# the GUI and the web page: {state: prep|run|pause|wait|done|stopped|error, (prep: listing the card first) zone, name, done, total, have, none, bytes,
 # rate, left_s, source, why, pid}. "wait": no internet, tried again every 30 s. While <dir>/.maps.pause (Pause) or
 # <dir>/.maps.tx (the GUI, while the radio transmits) is there it pauses. SIGTERM stops it; get or update again goes on
 # from there (the tiles on the card are not fetched again). Each tile is written as .part and then renamed.
@@ -302,8 +302,9 @@ def plan(lat, lon, detail, radii, out=print):
                              "light_only": light_only, "detail": detail, "free_mb": free_mb()}), flush=True)
     pl = every = places(lat, lon, max(radii))
     # the places for the screen's map: all of them up to 400, else a sample over the whole area
-    step = max(1, len(pl) // 400)
-    out("pts " + json.dumps([[round(p[1], 4), round(p[2], 4), p[4]] for p in pl[::step][:400]]), flush=True)
+    near, far = pl[:250], pl[250:]
+    shown = near + far[::max(1, len(far) // 150)][:150]     # the nearest, then a sample further out
+    out("pts " + json.dumps([[round(p[1], 4), round(p[2], 4), p[4]] for p in shown]), flush=True)
     if detail == "light":
         pl = []
     have = have_set()
@@ -326,11 +327,14 @@ def zone_id(lat, lon, km, detail):
 
 
 def zone_name(lat, lon):
+    """The nearest place of the programmes' lists (a summit, a park), else of ours: XOTA's names are often a kind
+    ("batiment d activite"), a poor name for a zone"""
     pl = places(lat, lon, 15)
-    for _, _, _, name, _ in pl:
-        name = name.split(": ", 1)[-1].strip()
-        if name:
-            return name[:40]
+    for want in (lambda k: k != "X", lambda k: True):
+        for _, _, _, name, kind in pl:
+            name = name.split(": ", 1)[-1].replace("(IGN)", "").strip()
+            if name and want(kind):
+                return name[:40]
     return "%.3f %.3f" % (lat, lon)
 
 
@@ -626,6 +630,11 @@ def download(zone, refresh_old=False):
 
 def download_locked(zone, refresh_old):
     srcs = Sources()
+    # listing the card (minutes, the first time) and counting the tiles: say so at once
+    with open(PROGRESS + ".tmp", "w") as f:
+        f.write(json.dumps({"state": "prep", "zone": zone["id"], "name": zone["name"], "done": 0, "total": 0,
+                            "source": zone.get("source", ""), "pid": os.getpid()}) + "\n")
+    os.replace(PROGRESS + ".tmp", PROGRESS)
     zones_adopt()
     zone_save(dict(zone, state="run"))
     run = Run(zone, srcs)
@@ -672,6 +681,7 @@ def download_locked(zone, refresh_old):
     if len(todo) * KB_SD / 1024 > need:
         zone_save(dict(zone, state="stopped"))
         raise Fail("not enough room on the card: %d MB needed, %d MB free" % (len(todo) * KB_SD // 1024, need))
+    run.state = "run"
     run.progress(True)
     tmpdir = os.path.join(TILES, ".dl")
     os.makedirs(tmpdir, exist_ok=True)

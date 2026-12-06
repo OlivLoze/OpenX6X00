@@ -86,7 +86,8 @@ bool field_maps_read(field_maps_progress_t *p) {
     p->tx     = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "tx"));
     cJSON_Delete(o);
     /* a run that died (power off, killed) left "run": it is stopped */
-    if (!p->running && (!strcmp(p->state, "run") || !strcmp(p->state, "pause") || !strcmp(p->state, "wait")))
+    if (!p->running && (!strcmp(p->state, "run") || !strcmp(p->state, "pause") || !strcmp(p->state, "wait")
+                        || !strcmp(p->state, "prep")))
         snprintf(p->state, sizeof(p->state), "stopped");
     return true;
 }

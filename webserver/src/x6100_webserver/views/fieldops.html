@@ -655,6 +655,10 @@
       map.setMinZoom(5);
       refLayer.remove();        /* the zone, not the places: they hide it at this scale */
       zoneLayer.addTo(map);
+      if (mAt === "me" && !me) {       /* no GPS on the phone (plain http, or refused): the crosshair */
+        mAt = "cross";
+        $("#m-at button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-at") === mAt)); });
+      }
       $("#fo-cross").prop("hidden", mAt !== "cross");
       mDraw(true); mPlanSoon(); mZones(); mPoll();
     } else {
@@ -715,7 +719,7 @@
       if (p.state) {
         const pc = p.total ? Math.floor(p.done * 100 / p.total) : 0;
         $("#m-rname").text(p.name || "-"); $("#m-pc").text(pc + " %"); $("#m-barf").css("width", pc + "%");
-        const st = p.running ? (p.tx ? "paused: the radio transmits" : p.state === "pause" ? "paused" : p.state === "wait" ? "no internet on the radio: trying again" : "downloading, " + p.rate + " tiles/s")
+        const st = p.running ? (p.tx ? "paused: the radio transmits" : p.state === "prep" ? "preparing: listing the tiles on the card" : p.state === "pause" ? "paused" : p.state === "wait" ? "no internet on the radio: trying again" : "downloading, " + p.rate + " tiles/s")
                              : p.state === "done" ? "done" : p.state === "error" ? "stopped: " + (p.why || "error") : "stopped";
         $("#m-rstate").text(st + " · " + p.done + " / " + p.total + " tiles · " + mb(p.bytes || 0) + (p.none ? " · " + p.none + " with no picture" : ""));
         $("#m-pause").prop("hidden", !p.running).text(p.paused ? "Go on" : "Pause");

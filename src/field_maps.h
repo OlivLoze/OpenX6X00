@@ -20,7 +20,7 @@ extern "C" {
 
 typedef struct {
     bool      running;          /* a download holds its lock now */
-    char      state[8];         /* run, pause, wait (no internet), done, stopped, error; "" never any */
+    char      state[8];         /* prep (listing the card), run, pause, wait (no internet), done, stopped, error; "" none */
     char      zone[48], name[48], source[40], why[96];
     int       done, total, have, none, left_s;
     long long bytes;
