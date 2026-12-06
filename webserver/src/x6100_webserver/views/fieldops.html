@@ -40,7 +40,7 @@
   /* the map and the panel */
   .fo-bd{display:grid;grid-template-columns:1fr 400px;min-height:0}
   .fo-mapw{position:relative;min-height:0;overflow:hidden}
-  #fo-map{position:absolute;inset:0;background:#0a0c10}
+  #fo-map{position:absolute;inset:0;background:#000}   /* the black of a tile's missing quarter in the overview */
   .leaflet-container{font:inherit}
   .fo-ov{position:absolute;z-index:600}
   .fo-chips{top:12px;left:12px;right:72px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
@@ -464,13 +464,19 @@
   fit();
   const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
   $.get("/api/fieldops/tiles").then(function(t) {
-    levels = t.levels.length ? t.levels.join(" · ") : "";
+    levels = t.levels.filter(function(z) { return z >= 13; }).join(" · ");
     $("#fo-levels").text(levels || "none"); mStrip();
+    /* With x6100-maps' overview (levels 5 to 12, the 13s halved) each of them shows at its own zoom only (they cover the
+     * same ground), the photo as far out as the map goes; without it (a card from before) the 13s stretch down to 11, or
+     * OFF_Z in Offline */
+    const ov = t.levels.some(function(z) { return z < 13; });
     t.levels.forEach(function(z) {
-      const l = L.tileLayer("/fieldops/tiles/{z}/{x}/{y}.jpg", {minZoom: z === t.levels[0] ? (mOn ? OFF_Z : 11) : z, maxZoom: 19, minNativeZoom: z,
-                                                               maxNativeZoom: z, errorTileUrl: BLANK, keepBuffer: 1, zIndex: z}).addTo(map);
-      if (z === t.levels[0]) coarse = l;
+      const lo = z === t.levels[0] ? (ov ? 3 : mOn ? OFF_Z : 11) : z;
+      const l = L.tileLayer("/fieldops/tiles/{z}/{x}/{y}.jpg", {minZoom: lo, maxZoom: z < 13 ? z : 19, minNativeZoom: z, maxNativeZoom: z,
+                                                               errorTileUrl: BLANK, keepBuffer: 1, zIndex: z}).addTo(map);
+      if (z === 13 && !ov) coarse = l;
     });
+    farSay();
     home = t.home;
     if (home && !saved && first) map.setView(home, 12);
     tileCheck();

@@ -61,6 +61,7 @@ OLD_S = 2 * 365 * 86400             # update: a tile older than this is fetched 
 KB_EOX = 18                         # downloaded a tile of EOX's; the others say theirs ("kb")
 KB_SD = 15                          # on the card, mixed and recompressed
 RATE = 6.0                          # tiles a second, for the estimate (4G, 4 at a time)
+OV_LEVELS = (12, 11, 10, 9, 8, 7, 6, 5)  # the overview: each tile four of the level below, halved (x6100-tilemix shrink)
 user_agent = f"OpenX6X00/{os.environ.get('X6100_FW') or 'unknown'} maps (+https://github.com/Guru-RF/OpenX6X00)"
 
 
@@ -442,7 +443,55 @@ def delete(zid):
             os.remove(os.path.join(ZONES, zid + ext))
         except OSError:
             pass
+    overview({(x, y) for z, x, y in mine if z == 13})
     return files, round(size / 1048576)
+
+
+# ---- the overview: levels 12 to 5 made from the card's 13, so that a map far out (a 500 km zone, the web page's Offline)
+# shows the photo without some thousand tiles of 13 a screen. Made again where the 13s changed (a download, a deletion)
+
+def overview(changed=None):
+    """changed: the z13 tiles (x, y) added or taken away; None: all of the card's. Returns the tiles written, -1 when
+    x6100-tilemix can't shrink (one from before)"""
+    if changed is None:
+        changed = {(x, y) for x, ys in have_set().get(13, {}).items() for y in ys}
+    mix = subprocess.Popen([TILEMIX], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    written = 0
+    try:
+        for z in OV_LEVELS:
+            changed = {(x // 2, y // 2) for x, y in changed}
+            for x, y in sorted(changed):
+                kids = []
+                for dy in (0, 1):
+                    for dx in (0, 1):
+                        k = tile_path(z + 1, 2 * x + dx, 2 * y + dy)
+                        kids.append(k if os.path.exists(k) else "-")
+                out = tile_path(z, x, y)
+                if kids == ["-"] * 4:
+                    r = "blank"
+                else:
+                    os.makedirs(os.path.dirname(out), exist_ok=True)
+                    mix.stdin.write("\t".join(["shrink"] + kids + [out + ".part"]) + "\n")
+                    r = mix.stdout.readline().strip()
+                if r == "ok":
+                    os.replace(out + ".part", out)
+                    written += 1
+                elif r == "blank":
+                    for f in (out, out + ".part"):
+                        try:
+                            os.remove(f)
+                        except OSError:
+                            pass
+                elif r == "error write":
+                    raise Fail("can't write the tiles on the card")
+                elif r == "error command":      # a tilemix from before shrink: no overview, the rest as it was
+                    return -1
+                else:
+                    raise Fail("the overview: tilemix says " + (r or "nothing"))
+    finally:
+        mix.stdin.close()
+        mix.wait()
+    return written
 
 
 # ---- the download
@@ -716,7 +765,13 @@ def download_locked(zone, refresh_old):
             size += os.path.getsize(tile_path(*t))
         except OSError:
             pass
-    run.state = ("error" if run.why else "stopped") if run.stop else "done"
+    # the overview of what it has (all of the card's the first time: a card from before it); the run's state says "run"
+    first = not os.path.isdir(os.path.join(TILES, str(OV_LEVELS[0])))
+    try:
+        overview(None if first else {(x, y) for z, x, y in mine if z == 13})
+    except Fail as e:
+        run.why = run.why or str(e)
+    run.state = ("error" if run.why else "stopped") if run.stop else ("error" if run.why else "done")
     zone_save(dict(zone, state=run.state, tiles=len(mine), bytes=size,
                    date=time.strftime("%Y-%m-%d", time.gmtime())))
     run.progress(True)
@@ -759,6 +814,7 @@ def main(argv):
     sub.add_parser("zones")
     q = sub.add_parser("delete")
     q.add_argument("zone")
+    sub.add_parser("overview")
     a = p.parse_args(argv)
     try:
         if a.cmd == "plan":
@@ -786,6 +842,13 @@ def main(argv):
             print("ok " + json.dumps(zones()))
         elif a.cmd == "delete":
             print("ok %d %d" % delete(a.zone))
+        elif a.cmd == "overview":
+            lock = open(LOCK, "w")
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise Fail("a download is running: it makes the overview at its end")
+            print("ok %d" % overview())
     except Fail as e:
         print("error " + str(e))
         return 1

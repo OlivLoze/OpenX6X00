@@ -7,6 +7,9 @@
  *    mix PHOTO ROADS OUT    the photo (JPEG or PNG) with the roads (a PNG with alpha, "-" none) over it at 55 %, as
  *                           tuiles_carte.py made the tiles on the Pi: one JPEG the GUI's map reads as it is
  *    conv IN OUT            a JPEG or PNG as a JPEG (a service that sends PNG, a WMS's transparent edges)
+ *    shrink NW NE SW SE OUT four tiles of a level into the one of the level above (x6100-maps' overview, the photo
+ *                           as far out as a 500 km zone): each halved into its quarter, "-" or an unreadable one dark;
+ *                           "blank" when none could be read
  *
  *  "ok", "blank" when the picture has nothing on it (OUT not written: transparent, white or black almost all over,
  *  or one flat colour, as a service answers outside its country), or "error <why>". OUT is quality 72, 256 px tiles
@@ -206,13 +209,47 @@ static void overlay(image_t *photo, const image_t *roads) {
         }
 }
 
+/* Four tiles into one of the same size, each halved (the mean of its 2 x 2 pixels) into its quarter; false none read */
+static bool shrink(char *const q[4], image_t *out) {
+    int got = 0;
+
+    out->w  = out->h = 256;
+    out->px = calloc((size_t)out->w * out->h, 4);
+    if (!out->px)
+        return false;
+    for (size_t i = 0; i < (size_t)out->w * out->h; i++)
+        out->px[i * 4 + 3] = 255;
+    for (int k = 0; k < 4; k++) {
+        image_t t;
+        if (!strcmp(q[k], "-") || !read_image(q[k], &t))
+            continue;
+        int ox = (k & 1) * 128, oy = (k >> 1) * 128;
+        for (int y = 0; y < 128; y++)
+            for (int x = 0; x < 128; x++) {
+                int sx = x * t.w / 128, sy = y * t.h / 128, sx1 = sx + 1 < t.w ? sx + 1 : sx, sy1 = sy + 1 < t.h ? sy + 1 : sy;
+                const uint8_t *a = t.px + ((size_t)sy * t.w + sx) * 4, *b = t.px + ((size_t)sy * t.w + sx1) * 4,
+                              *c = t.px + ((size_t)sy1 * t.w + sx) * 4, *d = t.px + ((size_t)sy1 * t.w + sx1) * 4;
+                uint8_t *o = out->px + ((size_t)(oy + y) * out->w + ox + x) * 4;
+                for (int ch = 0; ch < 3; ch++)
+                    o[ch] = (uint8_t)((a[ch] + b[ch] + c[ch] + d[ch] + 2) / 4);
+            }
+        free(t.px);
+        got++;
+    }
+    if (!got) {
+        free(out->px);
+        out->px = NULL;
+    }
+    return got > 0;
+}
+
 static const char *run(char *line) {
-    char   *f[4];
+    char   *f[6];
     int     n = 0;
     image_t a, b;
 
     line[strcspn(line, "\r\n")] = 0;
-    for (char *p = line; p && n < 4; n++) {
+    for (char *p = line; p && n < 6; n++) {
         f[n] = p;
         p    = strchr(p, '\t');
         if (p)
@@ -241,6 +278,13 @@ static const char *run(char *line) {
             return "blank";
         }
         bool ok = write_jpeg(f[2], &a);
+        free(a.px);
+        return ok ? "ok" : "error write";
+    }
+    if (n == 6 && !strcmp(f[0], "shrink")) {
+        if (!shrink(f + 1, &a))
+            return "blank";
+        bool ok = write_jpeg(f[5], &a);
         free(a.px);
         return ok ? "ok" : "error write";
     }

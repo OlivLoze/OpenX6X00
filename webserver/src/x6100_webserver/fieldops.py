@@ -23,6 +23,7 @@ CELL = 2                    # cells per degree
 NEAR_KM_MAX = 100           # the farthest a "near" request looks
 BOX_MAX = 3000              # places sent for one map view at most: the page groups them, a wider view asks again
 TILE_LEVELS = (13, 15, 17)  # the levels tuiles_carte.py and the MAPS tile write
+OV_LEVELS = (5, 6, 7, 8, 9, 10, 11, 12)  # x6100-maps' overview of the 13s: the photo far out (not in a pack, made again from it)
 
 _lock = threading.Lock()
 _index = {"stamp": None, "cells": {}, "building": False, "error": ""}
@@ -265,12 +266,12 @@ def _tiles_home():
 @app.get('/api/fieldops/tiles')
 def fieldops_tiles():
     """The levels of map tiles on the card and where most of them are: {levels: [13, 15, 17], home: [lat, lon] | null}"""
-    return {"levels": [z for z in TILE_LEVELS if os.path.isdir(_path("tiles", str(z)))], "home": _tiles_home()}
+    return {"levels": [z for z in OV_LEVELS + TILE_LEVELS if os.path.isdir(_path("tiles", str(z)))], "home": _tiles_home()}
 
 
 @app.get('/fieldops/tiles/<z:int>/<x:int>/<y:int>.jpg')
 def fieldops_tile(z, x, y):
-    if z not in TILE_LEVELS:
+    if z not in TILE_LEVELS and z not in OV_LEVELS:
         return bottle.HTTPError(404, "No such level")
     r = bottle.static_file(f"{y}.jpg", root=_path("tiles", str(z), str(x)), mimetype="image/jpeg")
     if isinstance(r, bottle.HTTPResponse) and r.status_code == 200:
@@ -880,6 +881,10 @@ def pack_import():
             os.remove(tmp)
         except OSError:
             pass
+    if plan["tiles"]:
+        # the overview of the tiles come in (a download running makes it at its end); not _maps_spawn: a pause stays
+        subprocess.Popen([settings.MAPS_CMD, "overview"], env=_maps_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
     return {"status": "ok", "places": n, "list": plan.get("list", ""), "logs": plan["logs"], "tiles": plan["tiles"]}
 
 
