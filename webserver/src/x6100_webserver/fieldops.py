@@ -846,3 +846,180 @@ def pack_undo():
                 _atomic(_path(*n.split("/")), b.read(n))
     os.remove(_path(BEFORE))
     return {"status": "ok"}
+
+
+# ---- The Maps tab: the radio's offline maps, as its MAPS tile (x6100-maps, which the radio runs itself; the phone
+# chooses the zone and follows it). The download runs on its own, whatever the page does; while the radio transmits
+# it pauses (the GUI's .maps.tx).
+
+import fcntl         # noqa: E402
+import signal        # noqa: E402
+import subprocess    # noqa: E402
+
+MAPS_RADII = (10, 25, 50, 100, 200, 500)
+MAPS_DETAILS = ("light", "normal", "fine")
+ZONE_RE = re.compile(r"[0-9a-z+._-]{1,48}")
+
+
+def _maps_env():
+    return dict(os.environ, X6100_FIELD_DIR=settings.FIELD_DIR)
+
+
+def _maps_running():
+    try:
+        with open(_path(".maps.lock")) as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                return False
+            except OSError:
+                return True
+    except OSError:
+        return False
+
+
+def _maps_progress():
+    try:
+        with open(_path(".maps.progress")) as f:
+            d = json.loads(f.readline())
+    except (OSError, ValueError):
+        d = {}
+    d["running"] = _maps_running()
+    if not d["running"] and d.get("state") in ("run", "pause", "wait"):
+        d["state"] = "stopped"          # a run that died (power off) left its last state
+    d["paused"] = os.path.exists(_path(".maps.pause"))
+    return d
+
+
+def _maps_spawn(*args):
+    """x6100-maps on its own: a session of its own, the web server not waiting for it"""
+    for name in (".maps.pause", ".maps.tx"):
+        try:
+            os.remove(_path(name))
+        except OSError:
+            pass
+    subprocess.Popen([settings.MAPS_CMD, *args], env=_maps_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+
+
+def _num(name, lo, hi):
+    try:
+        v = float(bottle.request.params.get(name, ""))
+    except ValueError:
+        raise ValueError("no " + name)
+    if not lo <= v <= hi:
+        raise ValueError(name + " out of range")
+    return v
+
+
+@app.get('/api/fieldops/maps/plan')
+def maps_plan():
+    """What one radius takes round a point: {source, light_only, detail, free_mb, row}"""
+    try:
+        lat, lon = _num("lat", -85, 85), _num("lon", -180, 180)
+        km = int(bottle.request.params.get("km", "25"))
+        detail = bottle.request.params.get("detail", "normal")
+        if km not in MAPS_RADII or detail not in MAPS_DETAILS:
+            raise ValueError("radius or detail")
+    except ValueError as e:
+        return api_error(400, str(e))
+    try:
+        out = subprocess.run([settings.MAPS_CMD, "plan", "%.5f" % lat, "%.5f" % lon, "--km", str(km), "--detail", detail],
+                             env=_maps_env(), capture_output=True, text=True, timeout=300).stdout
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return api_error(500, "x6100-maps: %s" % e)
+    res = {}
+    for line in out.splitlines():
+        head, _, body = line.partition(" ")
+        if head == "src":
+            res.update(json.loads(body))
+        elif head == "row":
+            res["row"] = json.loads(body)
+        elif head == "error":
+            return api_error(500, body)
+    if "row" not in res:
+        return api_error(500, "x6100-maps gave no answer")
+    return res
+
+
+@app.get('/api/fieldops/maps/progress')
+def maps_progress():
+    return _maps_progress()
+
+
+@app.post('/api/fieldops/maps/get')
+@paired_only
+def maps_get():
+    try:
+        d = json.loads(bottle.request.body.read(4096) or b"{}")
+        lat, lon, km, detail = float(d["lat"]), float(d["lon"]), int(d["km"]), str(d.get("detail", "normal"))
+        if not (-85 <= lat <= 85 and -180 <= lon <= 180) or km not in MAPS_RADII or detail not in MAPS_DETAILS:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return api_error(400, "lat, lon, km and detail")
+    if _maps_running():
+        return api_error(409, "A download runs already")
+    _maps_spawn("get", "%.5f" % lat, "%.5f" % lon, "--km", str(km), "--detail", detail)
+    return {"status": "ok"}
+
+
+@app.post('/api/fieldops/maps/pause')
+@paired_only
+def maps_pause():
+    on = bool((bottle.request.json or {}).get("on"))
+    if on and _maps_running():
+        open(_path(".maps.pause"), "w").close()
+    elif not on:
+        try:
+            os.remove(_path(".maps.pause"))
+        except OSError:
+            pass
+    return _maps_progress()
+
+
+@app.post('/api/fieldops/maps/stop')
+@paired_only
+def maps_stop():
+    p = _maps_progress()
+    if p["running"] and isinstance(p.get("pid"), int) and p["pid"] > 1:
+        try:
+            os.kill(p["pid"], signal.SIGTERM)
+        except OSError:
+            pass
+    return {"status": "ok"}
+
+
+@app.get('/api/fieldops/maps/zones')
+def maps_zones():
+    try:
+        out = subprocess.run([settings.MAPS_CMD, "zones"], env=_maps_env(), capture_output=True, text=True, timeout=120).stdout
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return api_error(500, "x6100-maps: %s" % e)
+    if not out.startswith("ok "):
+        return api_error(500, out.strip()[6:] or "x6100-maps gave no answer")
+    return {"zones": json.loads(out[3:])}
+
+
+@app.post('/api/fieldops/maps/zones/<zone>/update')
+@paired_only
+def maps_zone_update(zone):
+    if not ZONE_RE.fullmatch(zone) or zone == "before":
+        return api_error(400, "No such zone, or one made elsewhere")
+    if _maps_running():
+        return api_error(409, "A download runs already")
+    _maps_spawn("update", zone)
+    return {"status": "ok"}
+
+
+@app.delete('/api/fieldops/maps/zones/<zone>')
+@paired_only
+def maps_zone_delete(zone):
+    if not ZONE_RE.fullmatch(zone):
+        return api_error(400, "No such zone")
+    if _maps_running():
+        return api_error(409, "Not while a download runs")
+    out = subprocess.run([settings.MAPS_CMD, "delete", zone], env=_maps_env(), capture_output=True, text=True,
+                         timeout=600).stdout.strip()
+    if not out.startswith("ok "):
+        return api_error(500, out[6:] or "x6100-maps gave no answer")
+    files, mb = out[3:].split()
+    return {"status": "ok", "files": int(files), "mb": int(mb)}

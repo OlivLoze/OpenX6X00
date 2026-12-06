@@ -25,6 +25,7 @@ FIELD_DIR = "/mnt/field"            # refs.tsv, qrz.conf, logs/*.adi (rootfs/usr
 TEXTLOG_DIR = "/mnt/digi_text"      # the keyboard modes' text, YYYY-MM-DD.txt a UTC day (src/digi_textlog.c, #55)
 APP_VERSION = "/usr/share/x6100/app-version"   # the firmware's version, "0.3.8" (CMakeLists.txt from src/main.h)
 FIELD_CMD = "x6100-field"
+MAPS_CMD = "x6100-maps"           # the offline maps (rootfs/usr/sbin): plan, get, update, zones, delete
 FLIGHTS_CMD = "x6100-flights"       # the aircraft around the radio (rootfs/usr/sbin), the Flights page's
 FLIGHTS_FILE = "/tmp/x6100-flights-web.json"   # its answer for the page: the GUI's app has a file of its own
 METEO_CMD = "x6100-meteo"           # the weather where the radio is (rootfs/usr/sbin), the Weather page's

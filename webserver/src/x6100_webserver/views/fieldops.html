@@ -74,6 +74,14 @@
   .fo-plan .c{border:1px solid rgba(255,145,0,.4);border-radius:6px;padding:8px;display:grid;gap:6px}
   .fo-plan select{font:14px inherit;padding:4px}
   .fo-ex{border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:10px}
+  .fo-ex[hidden]{display:none}
+  .m-bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}
+  .m-bar i{display:block;height:100%;width:0;background:#40c8be;transition:width .5s}
+  #m-km button[aria-pressed=true],#m-det button[aria-pressed=true],#m-at button[aria-pressed=true]{border-color:#40c8be;color:#40c8be}
+  .m-zone{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .m-zone:last-child{border-bottom:0}
+  .m-zone b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .m-zone .fo-bar{grid-column:1/-1}
 </style>
 
 <div class="fo">
@@ -129,7 +137,29 @@
     </div>
   </div>
   <div class="fo-pane" id="p-maps" hidden>
-    <p class="fo-note">Downloading the map tiles around you or elsewhere (the MAPS tile of the radio): a later step. Map levels on the card now: <b id="fo-levels">...</b></p>
+    <div class="fo-ex">
+      <div class="fo-bar"><b class="grow">Maps for the radio</b><span class="fo-k">levels on the card: <span id="fo-levels">...</span></span></div>
+      <div class="fo-chips" id="m-at"><button type="button" data-at="me" aria-pressed="true">My position</button><button type="button" data-at="cross" aria-pressed="false">The crosshair</button></div>
+      <div class="fo-chips" id="m-km"></div>
+      <div class="fo-chips" id="m-det"><button type="button" data-d="light">Light</button><button type="button" data-d="normal" aria-pressed="true">Normal</button><button type="button" data-d="fine">Fine</button></div>
+      <div class="fo-plan" id="m-plan">
+        <div class="fo-row"><span class="fo-k">Source</span><span id="m-src">-</span></div>
+        <div class="fo-row"><span class="fo-k">To download</span><span id="m-dl">-</span></div>
+        <div class="fo-row"><span class="fo-k">Card</span><span id="m-sd">-</span></div>
+        <div class="fo-note" id="m-note" style="font-size:12px"></div>
+      </div>
+      <div class="fo-btns"><button type="button" class="go wide" id="m-go">Download on the radio</button></div>
+    </div>
+    <div class="fo-ex" id="m-run" hidden>
+      <div class="fo-bar"><b class="grow" id="m-rname">-</b><span class="fo-num" id="m-pc">0 %</span></div>
+      <div class="m-bar"><i id="m-barf"></i></div>
+      <div class="fo-k" id="m-rstate">-</div>
+      <div class="fo-btns"><button type="button" id="m-pause">Pause</button><button type="button" id="m-stop" style="color:var(--err)">Stop</button></div>
+    </div>
+    <div class="fo-ex">
+      <div class="fo-bar"><b class="grow">Zones on the card</b><button type="button" id="m-zrd">Refresh</button></div>
+      <div class="fo-list" id="m-zones"></div>
+    </div>
   </div>
 
   <div class="fo-sheet" id="fo-sheet" hidden>
@@ -207,7 +237,8 @@
     $(".fo-tabs button").attr("aria-selected", "false"); this.setAttribute("aria-selected", "true");
     $(".fo-pane").prop("hidden", true); $("#p-" + t).prop("hidden", false);
     $progs.prop("hidden", t === "xota" || t === "maps");
-    if (t === "map") map.invalidateSize();
+    mapsTab(t === "maps");
+    if (t === "map" || t === "maps") map.invalidateSize();
     if (t === "near") loadNear();
     if (t === "xota") { loadPerso(); packParts(); }
   });
@@ -601,6 +632,138 @@
   $("#k-plan").on("click", "#k-undo", function() {
     $.post("/api/fieldops/pack/undo").then(function() { $("#k-plan").empty(); status("Back as before the import"); loadPerso(); loadBox(); packParts(); }, fail);
   });
+
+  /* ---- Maps: the radio's offline maps round a point, as its MAPS tile (x6100-maps on the radio, which downloads them
+   * itself on its WiFi; the phone chooses where and follows). The map shows the zone; above 11 there are no tiles */
+  const RADII = [10, 25, 50, 100, 200, 500];
+  let mKm = 25, mDet = "normal", mAt = "me", mOn = false, mPlan = null, mTimer = null, mPlanT = null;
+  const zoneLayer = L.layerGroup();
+  RADII.forEach(function(k) { $("#m-km").append($('<button type="button">').attr({"data-km": k, "aria-pressed": String(k === mKm)}).text(k + " km")); });
+  function mCentre() { return mAt === "me" && me ? [me.lat, me.lon] : [map.getCenter().lat, map.getCenter().lng]; }
+  function mDraw(fit) {
+    zoneLayer.clearLayers();
+    if (!mOn) return;
+    const c = mCentre(), inner = mDet === "light" || (mPlan && mPlan.light_only) ? 0 : mDet === "fine" ? mKm : Math.min(10, mKm);
+    const ring = L.circle(c, {radius: mKm * 1000, color: "#40c8be", weight: 2, dashArray: "7 5", fill: false, interactive: false}).addTo(zoneLayer);
+    if (inner && inner < mKm) L.circle(c, {radius: inner * 1000, color: "#40c8be", weight: 2, fillOpacity: .08, interactive: false}).addTo(zoneLayer);
+    if (fit) map.fitBounds(ring.getBounds(), {padding: [12, 12]});
+  }
+  function mapsTab(on) {
+    mOn = on;
+    if (on) {
+      $("#p-map").prop("hidden", false);
+      map.setMinZoom(5);
+      refLayer.remove();        /* the zone, not the places: they hide it at this scale */
+      zoneLayer.addTo(map);
+      $("#fo-cross").prop("hidden", mAt !== "cross");
+      mDraw(true); mPlanSoon(); mZones(); mPoll();
+    } else {
+      zoneLayer.remove(); refLayer.addTo(map); map.setMinZoom(11);
+      if (!picking) $("#fo-cross").prop("hidden", true);
+      clearTimeout(mTimer);
+    }
+  }
+  function mPlanSoon() { clearTimeout(mPlanT); mPlanT = setTimeout(mPlanGet, 400); }
+  function mPlanGet() {
+    if (!mOn) return;
+    const c = mCentre(), want = [c[0].toFixed(3), c[1].toFixed(3), mKm, mDet].join();
+    $("#m-dl").text("counting..."); $("#m-go").prop("disabled", true);
+    $.get("/api/fieldops/maps/plan", {lat: c[0].toFixed(5), lon: c[1].toFixed(5), km: mKm, detail: mDet}).then(function(d) {
+      const now = mCentre();
+      if ([now[0].toFixed(3), now[1].toFixed(3), mKm, mDet].join() !== want) return;     /* moved meanwhile: another is on its way */
+      mPlan = d;
+      const r = d.row;
+      $("#m-src").text(d.source.name + (d.light_only ? " (satellite, Light only)" : ""));
+      $("#m-dl").text(r.missing ? r.missing.toLocaleString() + " tiles · " + (r.dl_mb < 1000 ? r.dl_mb + " MB" : (r.dl_mb / 1024).toFixed(1) + " GB") + " · ~" + (r.min < 120 ? r.min + " min" : Math.round(r.min / 60) + " h") : "all on the card already");
+      $("#m-sd").text("+" + r.sd_mb + " MB, " + (d.free_mb / 1024).toFixed(1) + " GB free");
+      $("#m-note").text(r.places + " places in the zone. " + d.source.credit + (r.dl_mb > 1000 ? ". Over a gigabyte: better on WiFi at home" : ""));
+      $("#m-go").prop("disabled", !r.missing);
+      mDraw(false);
+    }, function(x) { $("#m-dl").text("-"); fail(x); });
+  }
+  $("#m-km").on("click", "button", function() {
+    mKm = +this.getAttribute("data-km");
+    $("#m-km button").each(function() { this.setAttribute("aria-pressed", String(+this.getAttribute("data-km") === mKm)); });
+    mDraw(true); mPlanSoon();
+  });
+  $("#m-det").on("click", "button", function() {
+    mDet = this.getAttribute("data-d");
+    $("#m-det button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-d") === mDet)); });
+    mDraw(false); mPlanSoon();
+  });
+  $("#m-at").on("click", "button", function() {
+    mAt = this.getAttribute("data-at");
+    if (mAt === "me" && !me) { status("No GPS on the phone: the crosshair", true); mAt = "cross"; }
+    $("#m-at button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-at") === mAt)); });
+    $("#fo-cross").prop("hidden", mAt !== "cross");
+    if (mAt === "me") map.panTo([me.lat, me.lon]);
+    mDraw(true); mPlanSoon();
+  });
+  map.on("moveend", function() { if (mOn && mAt === "cross") { mDraw(false); mPlanSoon(); } });
+  $("#m-go").on("click", function() {
+    if (!mPlan) return;
+    const c = mCentre(), r = mPlan.row;
+    if (r.dl_mb > 100 && !confirm(r.dl_mb + " MB for the radio to download, on the WiFi it is on. Go?")) return;
+    $.ajax({url: "/api/fieldops/maps/get", method: "POST", contentType: "application/json",
+            data: JSON.stringify({lat: +c[0].toFixed(5), lon: +c[1].toFixed(5), km: mKm, detail: mPlan.light_only ? "light" : mDet})})
+      .then(function() { status("The radio is downloading: it goes on without the phone"); setTimeout(mPoll, 1500); }, fail);
+  });
+  function mPoll() {
+    clearTimeout(mTimer);
+    $.get("/api/fieldops/maps/progress").then(function(p) {
+      $("#m-run").prop("hidden", !p.state);
+      if (p.state) {
+        const pc = p.total ? Math.floor(p.done * 100 / p.total) : 0;
+        $("#m-rname").text(p.name || "-"); $("#m-pc").text(pc + " %"); $("#m-barf").css("width", pc + "%");
+        const st = p.running ? (p.tx ? "paused: the radio transmits" : p.state === "pause" ? "paused" : p.state === "wait" ? "no internet on the radio: trying again" : "downloading, " + p.rate + " tiles/s")
+                             : p.state === "done" ? "done" : p.state === "error" ? "stopped: " + (p.why || "error") : "stopped";
+        $("#m-rstate").text(st + " · " + p.done + " / " + p.total + " tiles · " + mb(p.bytes || 0) + (p.none ? " · " + p.none + " with no picture" : ""));
+        $("#m-pause").prop("hidden", !p.running).text(p.paused ? "Go on" : "Pause");
+        $("#m-stop").prop("hidden", !p.running);
+      }
+      if (p.running && mOn) mTimer = setTimeout(mPoll, 2000);
+      else if (mWasRunning) { mZones(); mPlanSoon(); }
+      mWasRunning = p.running;
+    });
+  }
+  let mWasRunning = false;
+  $("#m-pause").on("click", function() {
+    $.ajax({url: "/api/fieldops/maps/pause", method: "POST", contentType: "application/json", data: JSON.stringify({on: $(this).text() === "Pause"})}).then(mPoll, fail);
+  });
+  $("#m-stop").on("click", function() {
+    if (!confirm("Stop the download? The tiles got stay on the card")) return;
+    $.post("/api/fieldops/maps/stop").then(function() { setTimeout(mPoll, 1500); }, fail);
+  });
+  function mZones() {
+    $.get("/api/fieldops/maps/zones").then(function(d) {
+      const $l = $("#m-zones").empty();
+      if (!d.zones.length) $l.append('<div class="m-zone"><span class="fo-note">No map on the card yet</span></div>');
+      d.zones.forEach(function(z) {
+        const $z = $('<div class="m-zone">');
+        $z.append($("<b>").text(z.name + (z.state !== "done" ? " (not finished)" : "")));
+        $z.append($('<span class="fo-k">').text((z.km ? z.km + " km · " : "") + z.date.slice(5) + " · " + z.mb + " MB"));
+        const $b = $('<div class="fo-bar">');
+        if (z.km) $b.append($('<button type="button">').text("Update").on("click", function() {
+          $.post("/api/fieldops/maps/zones/" + encodeURIComponent(z.id) + "/update").then(function() { setTimeout(mPoll, 1500); }, fail);
+        }));
+        if (z.km) $b.append($('<button type="button">').text("Show").on("click", function() {
+          mAt = "cross"; $("#m-at button").each(function() { this.setAttribute("aria-pressed", String(this.getAttribute("data-at") === "cross")); });
+          $("#fo-cross").prop("hidden", false); mKm = z.km;
+          $("#m-km button").each(function() { this.setAttribute("aria-pressed", String(+this.getAttribute("data-km") === mKm)); });
+          map.setView([z.lat, z.lon]); mDraw(true); mPlanSoon();
+        }));
+        $b.append($('<button type="button" style="color:var(--err)">').text("Delete").on("click", function() {
+          if (!confirm("Delete " + z.name + " (" + z.mb + " MB)? A tile another zone has stays")) return;
+          $.ajax({url: "/api/fieldops/maps/zones/" + encodeURIComponent(z.id), method: "DELETE"}).then(function(r) {
+            status(z.name + ": " + r.files + " tiles deleted, " + r.mb + " MB freed"); mZones(); mPlanSoon();
+          }, fail);
+        }));
+        $z.append($b);
+        $l.append($z);
+      });
+    }, fail);
+  }
+  $("#m-zrd").on("click", function() { mZones(); mPoll(); });
 
   /* ---- the radio: the phone's position goes to it by itself while the app is open ("pos LAT LON ACC", as the Panel's GPS
    * button), once this browser may operate (paired); moved 20 m, or every two minutes standing still */
