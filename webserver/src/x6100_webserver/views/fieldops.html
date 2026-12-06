@@ -3,7 +3,9 @@
 <style>
   /* Field Ops, from OlivLoze's fork: the map of the radio's card always in view, the tools beside it (a panel on a
    * computer, a sheet from the bottom on a phone). Made for the field without internet: nothing here leaves the radio */
-  body.app main{max-width:none;margin:0;padding:0}
+  body.app{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
+  body.app>header{flex:none}
+  body.app main{max-width:none;margin:0;padding:0;flex:1;min-height:0}
   body.app footer{display:none}
   .menu-btn{display:none}
   @media (max-width:760px){
@@ -14,7 +16,7 @@
     body.app .menu-btn{display:grid;place-items:center;margin-left:auto;width:42px;height:42px;min-height:0;padding:0;border-radius:8px;border:1px solid var(--line);background:none;color:var(--text);box-shadow:none}
     body.app .menu-btn .i{width:20px;height:20px}
   }
-  .fo{--fo-me:#5cb8ff;--fo-teal:#40c8be;--fo-amber:#ff9100;--fo-hd:120px;display:grid;grid-template-rows:auto 1fr;height:calc(100dvh - var(--fo-hd));min-height:420px}
+  .fo{--fo-me:#5cb8ff;--fo-teal:#40c8be;--fo-amber:#ff9100;display:grid;grid-template-rows:auto 1fr;height:100%}
   .fo .i{width:16px;height:16px;flex:none}
   .fo-k{font:500 10.5px var(--f-lbl,ui-monospace,monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
   .fo-hint{margin:0;font-size:13px;color:var(--dim);line-height:1.45}
@@ -424,12 +426,8 @@
     setTimeout(function() { map.invalidateSize({pan: false}); map.setView(c, map.getZoom(), {animate: false}); }, 280);
   }
   $("#fo-handle").on("click", function() { sheetTo((sheetAt + 1) % 3); });
-  /* The header's height: the page fills the window below it */
-  function fit() {
-    const h = document.querySelector("body > header");
-    document.getElementById("fo").style.setProperty("--fo-hd", (h ? h.offsetHeight : 0) + "px");
-    map.invalidateSize();
-  }
+  /* The page fills the window below the header (body.app, a column): the map follows the window's size */
+  function fit() { map.invalidateSize(); }
   window.addEventListener("resize", fit);
 
   /* ---- the map: the radio's own tiles, levels 13, 15 and 17 only (tuiles_carte.py and MAPS write these). Each level
