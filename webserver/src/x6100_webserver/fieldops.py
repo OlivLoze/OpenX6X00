@@ -232,10 +232,40 @@ def fieldops_near():
     return {"state": "ready", "refs": [_row(r, done) + [round(d, 3)] for d, r in rows[:n]]}
 
 
+_home = {"stamp": None, "home": None}
+
+
+def _tiles_home():
+    """Where most of the card's maps are: the median z13 tile, [lat, lon], None with none. Listed again when the z13
+    folder changes (a download adds its x folders)"""
+    d = _path("tiles", "13")
+    stamp = _stamp(d)
+    if stamp != _home["stamp"]:
+        xs, ys = [], []
+        try:
+            for x in os.listdir(d):
+                if x.isdigit():
+                    for n in os.listdir(os.path.join(d, x)):
+                        if n.endswith(".jpg") and n[:-4].isdigit():
+                            xs.append(int(x))
+                            ys.append(int(n[:-4]))
+        except OSError:
+            pass
+        home = None
+        if xs:
+            xs.sort()
+            ys.sort()
+            x, y = xs[len(xs) // 2] + 0.5, ys[len(ys) // 2] + 0.5
+            lat = math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * y / 8192))))
+            home = [round(lat, 5), round(x / 8192 * 360 - 180, 5)]
+        _home.update(stamp=stamp, home=home)
+    return _home["home"]
+
+
 @app.get('/api/fieldops/tiles')
 def fieldops_tiles():
-    """The levels of map tiles on the card: {levels: [13, 15, 17]}"""
-    return {"levels": [z for z in TILE_LEVELS if os.path.isdir(_path("tiles", str(z)))]}
+    """The levels of map tiles on the card and where most of them are: {levels: [13, 15, 17], home: [lat, lon] | null}"""
+    return {"levels": [z for z in TILE_LEVELS if os.path.isdir(_path("tiles", str(z)))], "home": _tiles_home()}
 
 
 @app.get('/fieldops/tiles/<z:int>/<x:int>/<y:int>.jpg')
@@ -927,7 +957,7 @@ def _maps_spawn(*args):
                      stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
 
 
-def _num(name, lo, hi):
+def _maps_num(name, lo, hi):
     try:
         v = float(bottle.request.params.get(name, ""))
     except ValueError:
@@ -941,7 +971,7 @@ def _num(name, lo, hi):
 def maps_plan():
     """What one radius takes round a point: {source, light_only, detail, free_mb, row}"""
     try:
-        lat, lon = _num("lat", -85, 85), _num("lon", -180, 180)
+        lat, lon = _maps_num("lat", -85, 85), _maps_num("lon", -180, 180)
         km = int(bottle.request.params.get("km", "25"))
         detail = bottle.request.params.get("detail", "normal")
         if km not in MAPS_RADII or detail not in MAPS_DETAILS:

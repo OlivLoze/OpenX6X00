@@ -68,7 +68,9 @@
   .fo-cross:before{left:21px;top:0;width:2px;height:44px}.fo-cross:after{top:21px;left:0;height:2px;width:44px}
   .fo-cross[hidden]{display:none}
   #fo-mapwrap{position:relative}
-  .fo-nomap{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:600;max-width:86%;padding:6px 12px;border-radius:6px;background:rgba(6,7,10,.85);border:1px solid #40c8be;color:#40c8be;font-size:13px;text-align:center;pointer-events:none}
+  .fo-nomap{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:600;max-width:86%;padding:8px 12px;border-radius:6px;background:rgba(6,7,10,.88);border:1px solid #40c8be;color:#40c8be;font-size:13px;text-align:center;display:grid;gap:6px;justify-items:center}
+  .fo-nomap button{font-size:12px;padding:4px 10px;border-radius:5px;border:1px solid #40c8be;background:none;color:#40c8be;cursor:pointer}
+  .fo-nomap button[hidden]{display:none}
   .fo-nomap[hidden]{display:none}
   .fo-useit{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:600}
   .fo-useit[hidden]{display:none}
@@ -103,7 +105,8 @@
 
   <div class="fo-pane" id="p-map">
     <div id="fo-mapwrap"><div id="fo-map"></div><div class="fo-cross" id="fo-cross" hidden></div>
-      <div class="fo-nomap" id="fo-nomap" hidden>No map on the radio's card here: the Maps tab has the radio download it</div>
+      <div class="fo-nomap" id="fo-nomap" hidden>No map on the radio's card here: the Maps tab has the radio download it
+        <button type="button" id="fo-gohome" hidden>Go to the maps on the card</button></div>
       <button type="button" class="primary fo-useit" id="fo-useit" hidden>Use the crosshair here</button></div>
     <p class="fo-note" style="font-size:12px;margin:6px 0 0">A long press on the map makes a place of our own there.</p>
   </div>
@@ -248,8 +251,9 @@
 
   /* ---- the map: the radio's own tiles, levels 13, 15 and 17 only (tuiles_carte.py and MAPS write these). Each level
    * is drawn from its zoom up, scaled, over the coarser ones: where a finer tile is missing the coarser one shows */
-  let start = [48.86, 2.35, 11];   /* the last view of this browser, Paris the first time */
-  try { const v = JSON.parse(localStorage.getItem("x6100fieldops") || "null"); if (v && v.length === 3) start = v; } catch (e) {}
+  /* The last view of this browser; the first time, where the card's maps are (no position needed: a computer has none) */
+  let start = [48.86, 2.35, 11], saved = false, home = null;
+  try { const v = JSON.parse(localStorage.getItem("x6100fieldops") || "null"); if (v && v.length === 3) { start = v; saved = true; } } catch (e) {}
   const map = L.map("fo-map", {zoomControl: true, attributionControl: true, minZoom: 11, maxZoom: 19}).setView([start[0], start[1]], start[2]);
   map.attributionControl.setPrefix(false).addAttribution("Photos: IGN, the radio's card");
   const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
@@ -259,17 +263,23 @@
       L.tileLayer("/fieldops/tiles/{z}/{x}/{y}.jpg", {minZoom: z === t.levels[0] ? 11 : z, maxZoom: 19, minNativeZoom: z, maxNativeZoom: z,
                                                      errorTileUrl: BLANK, keepBuffer: 1}).addTo(map);
     });
+    home = t.home;
+    if (home && !saved && first) map.setView(home, 12);
+    tileCheck();
   });
   /* No tile of the card in view: say so (and where to get them), rather than a dark square */
   let tilesT = null;
-  map.on("movestart zoomstart", function() { clearTimeout(tilesT); $("#fo-nomap").prop("hidden", true); });
-  map.on("moveend", function() {
+  function tileCheck() {
     clearTimeout(tilesT);
     tilesT = setTimeout(function() {
       const shown = document.querySelectorAll('#fo-map img.leaflet-tile-loaded:not([src^="data:"])').length;
       $("#fo-nomap").prop("hidden", !!shown || map.getZoom() < 11 || mOn);
+      $("#fo-gohome").prop("hidden", !home);
     }, 2500);
-  });
+  }
+  map.on("movestart zoomstart", function() { clearTimeout(tilesT); $("#fo-nomap").prop("hidden", true); });
+  map.on("moveend", tileCheck);
+  $("#fo-gohome").on("click", function() { if (home) map.setView(home, 12); });
   const refLayer = L.layerGroup().addTo(map);
   let meDot = null, meCone = null, meAcc = null;
 
