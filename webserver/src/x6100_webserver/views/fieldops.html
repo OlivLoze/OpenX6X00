@@ -433,7 +433,11 @@
   /* ---- the map: the radio's own tiles, levels 13, 15 and 17 only (tuiles_carte.py and MAPS write these). Each level
    * is drawn from its zoom up, scaled, over the coarser ones: where a finer tile is missing the coarser one shows */
   /* The last view of this browser; the first time, where the card's maps are (no position needed: a computer has none) */
-  let start = [48.86, 2.35, 11], saved = false, home = null, levels = null;
+  let start = [48.86, 2.35, 11], saved = false, home = null, levels = null, coarse = null;
+  /* Offline shows the coarsest photos down to zoom 10 (a 10 to 25 km zone on a phone): each tile on the screen is then
+   * 64 of the card's, so not further out. The places' map stops at 11 */
+  const OFF_Z = 10;
+  function coarseFrom(z) { if (coarse && coarse.options.minZoom !== z) { coarse.options.minZoom = z; coarse.redraw(); } }
   try { const v = JSON.parse(localStorage.getItem("x6100fieldops") || "null"); if (v && v.length === 3) { start = v; saved = true; } } catch (e) {}
   const map = L.map("fo-map", {zoomControl: false, attributionControl: true, minZoom: 11, maxZoom: 19}).setView([start[0], start[1]], start[2]);
   map.attributionControl.setPrefix(false).addAttribution("Photos: IGN, the radio's card");
@@ -450,8 +454,9 @@
     levels = t.levels.length ? t.levels.join(" · ") : "";
     $("#fo-levels").text(levels || "none"); mStrip();
     t.levels.forEach(function(z) {
-      L.tileLayer("/fieldops/tiles/{z}/{x}/{y}.jpg", {minZoom: z === t.levels[0] ? 11 : z, maxZoom: 19, minNativeZoom: z, maxNativeZoom: z,
-                                                     errorTileUrl: BLANK, keepBuffer: 1}).addTo(map);
+      const l = L.tileLayer("/fieldops/tiles/{z}/{x}/{y}.jpg", {minZoom: z === t.levels[0] ? (mOn ? OFF_Z : 11) : z, maxZoom: 19, minNativeZoom: z,
+                                                               maxNativeZoom: z, errorTileUrl: BLANK, keepBuffer: 1}).addTo(map);
+      if (z === t.levels[0]) coarse = l;
     });
     home = t.home;
     if (home && !saved && first) map.setView(home, 12);
@@ -888,12 +893,15 @@
     const c = mCentre(), inner = mDet === "light" || (mPlan && mPlan.light_only) ? 0 : mDet === "fine" ? mKm : Math.min(10, mKm);
     const ring = L.circle(c, {radius: mKm * 1000, color: "#40c8be", weight: 2, dashArray: "7 5", fill: false, interactive: false}).addTo(zoneLayer);
     if (inner && inner < mKm) L.circle(c, {radius: inner * 1000, color: "#40c8be", weight: 2, fillOpacity: .08, interactive: false}).addTo(zoneLayer);
-    if (fit) map.fitBounds(ring.getBounds(), {padding: [12, 12]});
+    if (fit) {
+      const z = map.getBoundsZoom(ring.getBounds(), false, L.point(24, 24));
+      map.setView(c, z === OFF_Z - 1 ? OFF_Z : z);     /* one step closer: the photos rather than the last kilometres of the ring */
+    }
   }
   function mapsTab(on) {
     mOn = on;
     if (on) {
-      map.setMinZoom(5);
+      map.setMinZoom(5); coarseFrom(OFF_Z);
       refLayer.remove();        /* the zone, not the places: they hide it at this scale */
       zoneLayer.addTo(map);
       if (mAt === "me" && !me) {       /* no GPS on the phone (plain http, or refused): the crosshair */
@@ -903,7 +911,7 @@
       $("#fo-cross").prop("hidden", mAt !== "cross");
       mDraw(true); mPlanSoon(); mZones(); mPoll();
     } else {
-      zoneLayer.remove(); refLayer.addTo(map); map.setMinZoom(11); loadBox();
+      zoneLayer.remove(); refLayer.addTo(map); coarseFrom(11); map.setMinZoom(11); loadBox();
       if (!picking) $("#fo-cross").prop("hidden", true);
       clearTimeout(mTimer);
     }
