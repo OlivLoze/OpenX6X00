@@ -68,6 +68,8 @@
   .fo-cross:before{left:21px;top:0;width:2px;height:44px}.fo-cross:after{top:21px;left:0;height:2px;width:44px}
   .fo-cross[hidden]{display:none}
   #fo-mapwrap{position:relative}
+  .fo-nomap{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:600;max-width:86%;padding:6px 12px;border-radius:6px;background:rgba(6,7,10,.85);border:1px solid #40c8be;color:#40c8be;font-size:13px;text-align:center;pointer-events:none}
+  .fo-nomap[hidden]{display:none}
   .fo-useit{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:600}
   .fo-useit[hidden]{display:none}
   .fo-plan{display:grid;gap:6px;font-size:14px}
@@ -101,6 +103,7 @@
 
   <div class="fo-pane" id="p-map">
     <div id="fo-mapwrap"><div id="fo-map"></div><div class="fo-cross" id="fo-cross" hidden></div>
+      <div class="fo-nomap" id="fo-nomap" hidden>No map on the radio's card here: the Maps tab has the radio download it</div>
       <button type="button" class="primary fo-useit" id="fo-useit" hidden>Use the crosshair here</button></div>
     <p class="fo-note" style="font-size:12px;margin:6px 0 0">A long press on the map makes a place of our own there.</p>
   </div>
@@ -256,6 +259,16 @@
       L.tileLayer("/fieldops/tiles/{z}/{x}/{y}.jpg", {minZoom: z === t.levels[0] ? 11 : z, maxZoom: 19, minNativeZoom: z, maxNativeZoom: z,
                                                      errorTileUrl: BLANK, keepBuffer: 1}).addTo(map);
     });
+  });
+  /* No tile of the card in view: say so (and where to get them), rather than a dark square */
+  let tilesT = null;
+  map.on("movestart zoomstart", function() { clearTimeout(tilesT); $("#fo-nomap").prop("hidden", true); });
+  map.on("moveend", function() {
+    clearTimeout(tilesT);
+    tilesT = setTimeout(function() {
+      const shown = document.querySelectorAll('#fo-map img.leaflet-tile-loaded:not([src^="data:"])').length;
+      $("#fo-nomap").prop("hidden", !!shown || map.getZoom() < 11 || mOn);
+    }, 2500);
   });
   const refLayer = L.layerGroup().addTo(map);
   let meDot = null, meCone = null, meAcc = null;
@@ -804,9 +817,16 @@
   /* ---- the phone's position */
   const $gps = $("#fo-gps");
   let first = true;
+  const COARSE_M = 2000;
   if (navigator.geolocation && window.isSecureContext) {
     $gps.text("GPS ...");
     navigator.geolocation.watchPosition(function(pos) {
+      /* A computer with no GPS (placed by its network) or a phone placed by its cell: tens of km off. Not "me": the map
+       * stays where it is, nothing goes to the radio (which takes 1 km at most from the phone) */
+      if ((pos.coords.accuracy || 0) > COARSE_M) {
+        if (!me) $gps.attr("class", "fo-gps bad").text("GPS too rough ±" + (pos.coords.accuracy >= 10000 ? Math.round(pos.coords.accuracy / 1000) + " km" : Math.round(pos.coords.accuracy) + " m"));
+        return;
+      }
       me = {lat: pos.coords.latitude, lon: pos.coords.longitude, acc: pos.coords.accuracy || 0};
       $gps.attr("class", "fo-gps ok").text("GPS ±" + Math.round(me.acc) + " m");
       const ll = [me.lat, me.lon];
