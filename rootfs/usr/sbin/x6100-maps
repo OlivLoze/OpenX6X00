@@ -727,6 +727,10 @@ def position(a):
 
 
 def main(argv):
+    try:
+        os.nice(10)     # low priority: the GUI, the audio and FT8 come first (a plan of 500 km takes the radio minutes)
+    except OSError:
+        pass
     p = Parser(prog="x6100-maps")
     sub = p.add_subparsers(dest="cmd", required=True)
     q = sub.add_parser("plan")
