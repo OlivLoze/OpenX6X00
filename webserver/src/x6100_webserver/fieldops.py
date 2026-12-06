@@ -491,8 +491,13 @@ def _export_spots(refs):
     return out
 
 
+def _xml(text):
+    """Escaped for XML (the radios with an older card image have no xml module)"""
+    return str(text).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
 def _gpx(spots):
-    from xml.sax.saxutils import escape
+    escape = _xml
     w = ['<?xml version="1.0" encoding="UTF-8"?>',
          '<gpx version="1.1" creator="OpenX6X00 Field Operations" xmlns="http://www.topografix.com/GPX/1/1">']
     for s in spots:
@@ -627,6 +632,11 @@ def perso_import():
 # when asked: hundreds of MB, stored as they are (JPEG does not shrink).
 
 import zipfile   # noqa: E402
+try:
+    import zlib  # noqa: E402,F401  (zipfile's deflate: images before level 3 have no zlib, apps.py)
+    DEFLATE = zipfile.ZIP_DEFLATED
+except ImportError:
+    DEFLATE = zipfile.ZIP_STORED
 
 PACK_TMP = ".xota_pack.zip"
 BEFORE = ".xota_before_import.zip"
@@ -691,11 +701,18 @@ def pack_export():
                 "list_date": _stamp(_path("xota.tsv"))[0] if "list" in parts and _stamp(_path("xota.tsv")) else None,
                 "files": {}}
     tmp = _path(PACK_TMP)
-    with zipfile.ZipFile(tmp, "w") as z:
-        for name, path in files:
-            manifest["files"][name] = {"size": os.path.getsize(path), "sha256": _sha(path)}
-            z.write(path, name, compress_type=zipfile.ZIP_STORED if name.endswith(".jpg") else zipfile.ZIP_DEFLATED)
-        z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
+    try:
+        with zipfile.ZipFile(tmp, "w") as z:
+            for name, path in files:
+                manifest["files"][name] = {"size": os.path.getsize(path), "sha256": _sha(path)}
+                z.write(path, name, compress_type=zipfile.ZIP_STORED if name.endswith(".jpg") else DEFLATE)
+            z.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
+    except (OSError, RuntimeError) as e:
+        try:
+            os.remove(tmp)      # nothing half made left on the card
+        except OSError:
+            pass
+        return api_error(500, "Can't make the pack: %s" % e)
     call = re.sub(r"[^A-Z0-9]", "", _call()) or "radio"
     r = bottle.static_file(PACK_TMP, root=settings.FIELD_DIR, download=f"xota_pack_{call}_{time.strftime('%Y-%m-%d')}.zip",
                            mimetype="application/zip")
@@ -706,11 +723,17 @@ def pack_export():
     return r
 
 
+NO_ZLIB = ("This pack is compressed and this radio's card image can't open it (no zlib): make the pack on a radio "
+           "with the same card image, or write the newer image")
+
+
 def _read_pack(path):
     """The zip checked: (zipfile, manifest), ValueError saying what is wrong"""
     try:
         z = zipfile.ZipFile(path)
         m = json.loads(z.read("manifest.json"))
+    except (RuntimeError, NotImplementedError):
+        raise ValueError(NO_ZLIB)
     except (zipfile.BadZipFile, KeyError, ValueError, OSError):
         raise ValueError("Not a pack of this app (no manifest)")
     if m.get("format") != "xota-pack":
@@ -722,9 +745,12 @@ def _read_pack(path):
         if n.startswith("/") or ".." in n.split("/"):
             raise ValueError("A file out of place in the pack: " + n)
         h = hashlib.sha256()
-        with z.open(n) as f:
-            for b in iter(lambda: f.read(1 << 20), b""):
-                h.update(b)
+        try:
+            with z.open(n) as f:
+                for b in iter(lambda: f.read(1 << 20), b""):
+                    h.update(b)
+        except (RuntimeError, NotImplementedError):
+            raise ValueError(NO_ZLIB)
         if h.hexdigest() != info.get("sha256"):
             raise ValueError("Damaged in the pack: " + n)
     return z, m
