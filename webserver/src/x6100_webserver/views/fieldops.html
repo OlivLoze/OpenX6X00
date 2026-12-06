@@ -163,6 +163,8 @@
   const want = new Set(Object.keys(PROG));     /* the programmes shown */
   const $st = $("#st");
   function status(t, err) { $st.toggleClass("error", !!err).text(t || ""); }
+  /* Our places change from a paired browser only (fieldops.py paired_only): its token with every request */
+  $.ajaxSetup({beforeSend: function(x) { const t = RadioSession.token(); if (t) x.setRequestHeader("X-X6100-Session", t); }});
 
   /* ---- geometry */
   function km(a, b) {

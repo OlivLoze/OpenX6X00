@@ -43,6 +43,7 @@ HTTPS_PORT = 0                      # set when the HTTPS server runs (the Galler
 HTTP_PORT = 80                      # the plain server: every other page
 SMARTCW_PORT = 0                    # set when SmartCW's page runs on its own port (smartcw.py)
 REMOTE_CONF = "/mnt/remote.conf"   # the browser remote (src/remote_server.c): enabled=, port=
+REMOTE_SESSIONS = "/mnt/remote_sessions.conf"   # its paired browsers: the sha256 of each token, name, role
 FUNNEL_DIR = "/run/x6100-funnel"    # the Panel and the Screen page for Tailscale Funnel, written at the start (#58)
 LOCALTIME = "/etc/localtime"        # Time page: the timezone link
 ZONEINFO = "/usr/share/zoneinfo"

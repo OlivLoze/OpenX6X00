@@ -269,6 +269,47 @@ REF_RE = re.compile(r"XOTA-P[0-9A-Z]{4,10}")
 _plock = threading.Lock()
 
 
+def _paired_role(token):
+    """The role of the browser paired with token (src/remote_server.c's sessions: 0 view, 1 operate, 2 admin), -1 none.
+    The file keeps the sha256 of each token, or a token from before as it is"""
+    if not re.fullmatch(r"[0-9a-f]{32}", token or ""):
+        return -1
+    h = hashlib.sha256(token.encode()).hexdigest()
+    try:
+        with open(settings.REMOTE_SESSIONS, errors="replace") as f:
+            for line in f:
+                p = line.rstrip("\r\n").split("\t")
+                if len(p) >= 3 and p[0] in (h, token):
+                    try:
+                        return int(p[2])
+                    except ValueError:
+                        return -1
+    except OSError:
+        pass
+    return -1
+
+
+def _anyone_paired():
+    try:
+        with open(settings.REMOTE_SESSIONS, errors="replace") as f:
+            return any(len(line.split("\t")) >= 3 for line in f)
+    except OSError:
+        return False
+
+
+def paired_only(fn):
+    """A change to our places comes from a browser paired to operate (the page sends its token, X-X6100-Session), as
+    the remote asks for the radio's own controls. While the remote is off or no browser was ever paired anyone on the
+    radio's network may, as on the other pages"""
+    def wrapped(*a, **k):
+        if (apps.read_remote_conf().get("enabled") and _anyone_paired()
+                and _paired_role(bottle.request.get_header("X-X6100-Session", "")) < 1):
+            return api_error(403, "Pair this browser to the radio first (Remote), then change our places")
+        return fn(*a, **k)
+    wrapped.__name__ = fn.__name__
+    return wrapped
+
+
 def _now():
     """UTC to the millisecond: two changes in one second still tell which came first"""
     t = time.time()
@@ -365,6 +406,7 @@ def perso_list():
 
 
 @app.post('/api/fieldops/perso')
+@paired_only
 def perso_put():
     """A place made or changed: JSON {ref (none: a new one), name, type, lat, lon, note}"""
     try:
@@ -388,6 +430,7 @@ def perso_put():
 
 
 @app.delete('/api/fieldops/perso/<ref>')
+@paired_only
 def perso_delete(ref):
     with _plock:
         spots = _load()
@@ -403,6 +446,7 @@ def perso_delete(ref):
 
 
 @app.post('/api/fieldops/perso/<ref>/photo')
+@paired_only
 def perso_photo(ref):
     """The place's photo: the JPEG as the body (the page makes it 640 px)"""
     if bottle.request.content_length > PHOTO_MAX:
@@ -516,6 +560,7 @@ def _brief(s):
 
 
 @app.post('/api/fieldops/perso/import')
+@paired_only
 def perso_import():
     """The body: {"file": a .xota's JSON, "apply": false|true, "choices": {ref: "mine"|"theirs"|"both"}}. Without
     apply, the plan only (nothing written); with it, the places written, conflicts as chosen (mine when not)"""
@@ -703,6 +748,7 @@ def _pack_plan(z, m):
 
 
 @app.post('/api/fieldops/pack/import')
+@paired_only
 def pack_import():
     """A pack sent (multipart "file"): checked, its plan; ?apply=1 with "choices" (JSON, as a .xota's) writes it"""
     if bottle.request.content_length > PACK_MAX:
@@ -782,6 +828,7 @@ def pack_import():
 
 
 @app.post('/api/fieldops/pack/undo')
+@paired_only
 def pack_undo():
     """The state before the last pack import, back"""
     if not os.path.exists(_path(BEFORE)):
