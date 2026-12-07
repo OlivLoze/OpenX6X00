@@ -324,6 +324,15 @@ void table_view_reset(void) {
 
 /* ---- drawing ---- */
 
+/* Is row r the one the MFK is on (the pinned list's own, else the table's)? */
+static bool mfk_row(lv_obj_t *obj, uint32_t r) {
+    uint16_t sel_row, sel_col;
+
+    if (obj == pin.obj) return pin.sel == (int)r;
+    lv_table_get_selected_cell(obj, &sel_row, &sel_col);
+    return pin.sel < 0 && sel_row == r;
+}
+
 /* The row's background from what it holds; the MFK row lighter. After F4OLI's redesign the CQs stand out of the
  * traffic, to answer them fast: plain rows in the text's colour, with a green edge and a tag (draw_extras_cb), the
  * other stations' QSOs grey; to us red, ours blue as before */
@@ -364,15 +373,8 @@ static void draw_row_cb(lv_event_t *e) {
         rect->bg_color = TC(ft8_tx);
     }
 
-    bool     mfk_here;
-    uint16_t sel_row, sel_col;
+    bool mfk_here = mfk_row(obj, r);
 
-    if (obj == pin.obj) {
-        mfk_here = pin.sel == (int)r;
-    } else {
-        lv_table_get_selected_cell(obj, &sel_row, &sel_col);
-        mfk_here = pin.sel < 0 && sel_row == r;
-    }
     if (theme_shape.mono) {     /* 1bit: by shape: the MFK's row framed heavy, a new CQ marked, own TX framed */
         rect->border_color = TC(text);
         rect->border_opa = LV_OPA_COVER;
@@ -386,8 +388,13 @@ static void draw_row_cb(lv_event_t *e) {
             rect->border_side = LV_BORDER_SIDE_FULL;
             rect->border_width = 1;
         }
-    } else if (mfk_here) {
-        rect->bg_color = lv_color_lighten(rect->bg_color, 20);
+    } else if (mfk_here) {     /* plain over the waterfall, framed in the accent, its bar on the left (draw_extras_cb) */
+        rect->bg_color     = lv_color_lighten(rect->bg_color, 40);
+        rect->bg_opa       = LV_OPA_COVER;
+        rect->border_color = TC(accent);
+        rect->border_opa   = LV_OPA_COVER;
+        rect->border_side  = LV_BORDER_SIDE_FULL;
+        rect->border_width = 2;
     }
 }
 
@@ -538,9 +545,18 @@ static void draw_extras_cb(lv_event_t *e) {
         draw_sep(dsc, cd);
         return;
     }
+    if (!theme_shape.mono && mfk_row(obj, r)) {    /* the MFK's row: the accent's bar (draw_row_cb frames it) */
+        lv_draw_rect_dsc_t bar;
+        lv_area_t          ba = *dsc->draw_area;
+
+        lv_draw_rect_dsc_init(&bar);
+        bar.bg_color = TC(accent);
+        ba.x2        = ba.x1 + 6;
+        lv_draw_rect(dsc->draw_ctx, &bar, &ba);
+    }
     if (!cd || (cd->cell_type != CELL_RX_MSG && cd->cell_type != CELL_RX_CQ && cd->cell_type != CELL_RX_TO_ME))
         return;
-    if (cd->cell_type == CELL_RX_CQ && !theme_shape.mono) {    /* the CQ's green edge (1bit: its left border) */
+    if (cd->cell_type == CELL_RX_CQ && !theme_shape.mono && !mfk_row(obj, r)) {    /* the CQ's green edge (1bit: its left border) */
         lv_draw_rect_dsc_t edge;
         lv_area_t          ea = *dsc->draw_area;
 

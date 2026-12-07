@@ -2109,7 +2109,7 @@ static void build_maps_plan(void) {
     lv_obj_t *r = panel(body, 400, 6, W - 408, h);
     (void)r;
     list_create(body, 404, 38, W - 416, 6 * 31 + 10, widths, 4);
-    list_head("RADIUS\tTILES\tMB\tMIN", 408, 10);
+    list_head("RADIUS\tTO GET\tMB\tMIN", 408, 10);     /* what is not on the card yet */
     lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(list, 0, 0);
     for (int i = 0; i < MAPS_RADII; i++)
