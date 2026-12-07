@@ -63,6 +63,18 @@
   .fo-cross i{position:absolute;left:18px;top:18px;width:20px;height:20px;border:2px solid var(--ok);border-radius:50%}
   .fo-nomap{left:50%;top:56px;transform:translateX(-50%);max-width:86%;padding:10px 14px;border-radius:8px;background:rgba(6,7,10,.9);border:1px solid var(--fo-teal);color:var(--fo-teal);font-size:13px;text-align:center;display:grid;gap:8px;justify-items:center}
   .fo-useit{left:50%;bottom:20px;transform:translateX(-50%)}
+  /* The place chosen, over the map: a glance and the radio at hand; More opens its whole card in the panel */
+  .fo-pop{position:absolute;z-index:650;left:0;top:0;width:min(272px,calc(100% - 96px));box-sizing:border-box;transform:translate(-50%,calc(-100% - 18px));background:rgba(10,13,18,.96);border:1px solid var(--line);border-top:3px solid var(--pc);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.6);padding:8px 10px 10px 12px;display:grid;gap:6px}
+  .fo-pop:after{content:"";position:absolute;left:var(--ax,50%);top:100%;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:rgba(10,13,18,.96)}
+  .fo-pop.dn{transform:translate(-50%,18px)}
+  .fo-pop.dn:after{top:auto;bottom:100%;border:8px solid transparent;border-top:0;border-bottom-color:var(--pc)}
+  .fo-pop[hidden]{display:none}
+  .fo-pn{font:600 16px/1.25 var(--f-body);color:#fff;overflow-wrap:anywhere}
+  .fo-pd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-family:var(--f-num,ui-monospace,monospace)}
+  .fo-pd b{font-size:22px;font-variant-numeric:tabular-nums}.fo-pd b small{font-size:12px;color:var(--dim);margin-left:2px}.fo-pd span{font-size:11.5px;color:var(--dim)}
+  .fo-pph{width:100%;height:96px;object-fit:cover;border-radius:6px}
+  .fo-pa{display:grid;grid-template-columns:1fr auto;gap:6px;margin-top:2px}
+  .fo .fo-pa .fo-btn{min-height:40px;padding:0 10px;font-size:11px;letter-spacing:.05em;white-space:nowrap}
   .fo-far{top:12px;left:12px;right:68px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 6px 6px 12px;border-radius:8px;background:rgba(6,7,10,.9);border:1px solid var(--fo-teal);color:var(--fo-teal);font-size:13px}
   .fo-far span{min-width:0}
 
@@ -241,6 +253,15 @@
       <div class="fo-ov fo-nomap" id="fo-nomap" hidden>No map on the radio's card here: Offline has the radio download it
         <button type="button" class="fo-btn sm ghost" id="fo-gohome" hidden>Go to the maps on the card</button></div>
       <button type="button" class="fo-ov fo-btn go fo-useit" id="fo-useit" hidden>Use the crosshair here</button>
+      <div class="fo-pop" id="fo-pop" hidden>
+        <div class="fo-row"><span class="fo-row" style="justify-content:flex-start"><span class="fo-ty" id="pp-prog"></span><span class="fo-ll" id="pp-ref"></span></span>
+          <button type="button" class="fo-x" id="pp-close" aria-label="Close">×</button></div>
+        <b class="fo-pn" id="pp-name"></b>
+        <img class="fo-pph" id="pp-ph" alt="" hidden>
+        <div class="fo-pd"><b id="pp-dist"></b><span id="pp-brg"></span></div>
+        <div class="fo-pa"><button type="button" class="fo-btn go" id="pp-radio">Choose on the radio</button>
+          <button type="button" class="fo-btn" id="pp-more">More ›</button></div>
+      </div>
       <div class="fo-ov fo-far" id="fo-far" hidden><span>No photo this far out</span>
         <button type="button" class="fo-btn sm ghost" id="fo-farin">Zoom in</button></div>
     </div>
@@ -551,11 +572,9 @@
 
   /* ---- a place chosen: the sheet, directions out of the page */
   function pick(r) {
-    sel = r; draw();
+    sel = r; full = false; draw();
     if (tab === "maps" || tab === "setup") tabTo("near");
     sheet();
-    $("#fo-scroll").scrollTop(0);
-    if (phone() && sheetAt === 0) sheetTo(1);
     $("#fo-near .fo-li").each(function() { this.classList.toggle("on", !!near[+this.getAttribute("data-i")] && near[+this.getAttribute("data-i")][1] === r[1]); });
   }
   /* Directions out of the page: the phone's own maps app (Apple Maps on an iPhone, which also works offline with its
@@ -563,7 +582,7 @@
   const IOS = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && "ontouchend" in document;
   function sheet() {
     const r = sel;
-    if (!r) { $("#fo-sheet").prop("hidden", true); return; }
+    if (!r) { $("#fo-sheet").prop("hidden", true); popAt(); return; }
     const p = PROG[r[0]] || ["?", "#ccc"], ll = r[3].toFixed(5) + "," + r[4].toFixed(5), own = mine(r);
     $("#fo-sheet").css("--pc", own ? "#ff9100" : p[1]);
     $("#s-prog").text(own ? "OURS" : p[0]).css("--pc", own ? "#ff9100" : p[1]);
@@ -574,12 +593,59 @@
     $("#s-ll").text(r[3].toFixed(5) + " N · " + r[4].toFixed(5) + " E");
     $("#s-maps").attr("href", IOS ? "https://maps.apple.com/?dirflg=w&daddr=" + ll : "https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=" + ll);
     $("#s-edit").prop("hidden", !own);
+    $pop.css("--pc", own ? "#ff9100" : p[1]);
+    $("#pp-prog").text(own ? "OURS" : p[0]).css("--pc", own ? "#ff9100" : p[1]);
+    $("#pp-ref").text(r[1] + (r[5] ? " · " + r[5] + " m" : ""));
+    $("#pp-name").text(r[2].replace(/^[A-Za-z]+: /, "") + (r[6] ? " ✓" : ""));
+    $("#pp-ph").prop("hidden", true).removeAttr("src");
+    if (own) (perso.length ? $.when() : loadPerso()).then(function() {
+      const x = perso.find(function(y) { return y.ref === r[1]; });
+      if (x && x.photo && sel === r) $("#pp-ph").attr("src", "/fieldops/photo/" + encodeURIComponent(x.ref) + ".jpg?t=" + encodeURIComponent(x.changed)).prop("hidden", false);
+    });
     sheetShow();
     arrows();
   }
   /* The place chosen shows over Near, and over Our places when it is one of ours */
-  function sheetShow() { $("#fo-sheet").prop("hidden", !sel || !(tab === "near" || (tab === "xota" && mine(sel)))); }
-  $("#s-close").on("click", function() { sel = null; draw(); sheet(); $("#fo-near .fo-li.on").removeClass("on"); });
+  function sheetShow() { $("#fo-sheet").prop("hidden", !sel || !full || !(tab === "near" || (tab === "xota" && mine(sel)))); popAt(); }
+  $("#s-close").on("click", function() { sel = null; full = false; draw(); sheet(); $("#fo-near .fo-li.on").removeClass("on"); });
+
+  /* ---- the place chosen, over the map, by its point (under it when the chips leave no room above); More opens the
+   * card in the panel and the map's one goes */
+  let full = false;
+  const $pop = $("#fo-pop");
+  function popAt() {
+    const el = $pop[0];
+    if (!sel || full || tab === "maps" || tab === "setup") { el.hidden = true; return; }
+    const o = map.getContainer(), pt = map.latLngToContainerPoint([sel[3], sel[4]]);
+    if (pt.x < 0 || pt.y < 0 || pt.x > o.clientWidth || pt.y > o.clientHeight) { el.hidden = true; return; }
+    el.hidden = false;
+    const w = el.offsetWidth, h = el.offsetHeight, x = Math.max(w / 2 + 8, Math.min(o.clientWidth - w / 2 - 64, pt.x));
+    el.classList.toggle("dn", pt.y - h - 24 < 56);
+    el.style.left = (o.offsetLeft + x) + "px"; el.style.top = (o.offsetTop + pt.y) + "px";
+    el.style.setProperty("--ax", Math.max(14, Math.min(w - 14, w / 2 + pt.x - x)) + "px");
+  }
+  /* Chosen from the list: the map moves a little down when the card has no room above the place */
+  function popRoom() {
+    setTimeout(function() {
+      const el = $pop[0];
+      if (el.hidden || !el.classList.contains("dn")) return;
+      const o = map.getContainer(), pt = map.latLngToContainerPoint([sel[3], sel[4]]), need = el.offsetHeight + 24 + 60 - pt.y;
+      if (need > 0 && pt.y + need < o.clientHeight - 30) { nearHold = Date.now() + 700; map.panBy([0, -need]); }
+    }, phone() ? 450 : 50);
+  }
+  map.on("move zoomend resize", popAt);
+  map.on("zoomstart", function() { $pop[0].hidden = true; });
+  map.on("click", function() { if (sel && !full) $("#s-close").click(); });     /* a press beside it: the glance goes */
+  $("#pp-ph").on("load", popAt);
+  $("#pp-close").on("click", function() { $("#s-close").click(); });
+  $("#pp-radio").on("click", function() { $("#s-radio").click(); });
+  $("#pp-more").on("click", function() {
+    full = true;
+    if (!(tab === "near" || (tab === "xota" && mine(sel)))) tabTo("near");
+    sheetShow();
+    $("#fo-scroll").scrollTop(0);
+    if (phone() && sheetAt === 0) sheetTo(1);
+  });
   $("#s-copy").on("click", function() {
     if (!sel) return;
     const t = sel[3].toFixed(5) + ", " + sel[4].toFixed(5);
@@ -594,9 +660,9 @@
   });
 
   /* ---- Near: the places nearest the phone (the map's middle without a position, and then again as the map moves) */
-  let nearHold = false, nearT = null, nearAt = null;
+  let nearHold = 0, nearT = null, nearAt = null;
   map.on("moveend", function() {
-    if (nearHold) { nearHold = false; return; }
+    if (Date.now() < nearHold) return;     /* a move of the page's own, a place chosen: the list stays */
     if (!me && tab === "near") { clearTimeout(nearT); nearT = setTimeout(loadNear, 400); }
   });
   /* Why there is no position, and what to do: a computer has none, a phone gives it on the https page only */
@@ -633,9 +699,11 @@
   $("#fo-near").on("click", ".fo-li[data-i]", function() {
     const r = near[+this.getAttribute("data-i")];
     shown[r[1]] = r.slice(0, 7);
-    nearHold = true;     /* the list stays as it is: the map moves to the place, the list is not counted again from there */
+    nearHold = Date.now() + 1200;     /* the list stays as it is: the map moves to the place (and makes room for its card), the list is not counted again from there */
     map.setView([r[3], r[4]], Math.max(map.getZoom(), 15));
     pick(shown[r[1]]);
+    if (phone() && sheetAt === 2) sheetTo(1);     /* the map in sight, for the place's card on it */
+    popRoom();
   });
 
   /* ---- the arrows: toward each place from the phone, turned by the compass when it is on */
@@ -647,6 +715,8 @@
       $("#s-dist").html(esc(d[0]) + "<small>" + esc(d[1]) + "</small>");
       $("#s-brg").text(card(b) + " " + Math.round(b) + "°");
       $("#s-loc").text(locator(sel[3], sel[4]) + (me ? "" : " · from the list's centre"));
+      $("#pp-dist").html(esc(d[0]) + "<small>" + esc(d[1]) + "</small>");
+      $("#pp-brg").text(card(b) + " " + Math.round(b) + "° · " + locator(sel[3], sel[4]));
       $("#s-arw").css("transform", "rotate(" + ((b - h + 360) % 360) + "deg)");
     }
     $(".fo-cone").css({transform: "rotate(" + h + "deg)", display: heading === null ? "none" : ""});
