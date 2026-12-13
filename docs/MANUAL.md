@@ -6997,7 +6997,7 @@ radio's PTT key sends its mic.
 - VOL is the headset's volume, as for A2DP headphones.
 - Settings > Bluetooth > HEADPHONES: Mic says *hands-free* (the side PTT
   sends it), *none* (headphones without a mic, or on the radio's own
-  Bluetooth: music only) or nothing (no headset); Mic gain, -20 to +10 dB,
+  Bluetooth: music only) or nothing (no headset); Mic gain, -20 to +20 dB,
   -6 by default, is the headset mic's level on the air, read as it plays:
   turn it down if the ALC climbs high (the AirPods Pro drove it to 7.6 at
   0 dB).
